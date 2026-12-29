@@ -1,36 +1,13 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { FormsModule } from '@angular/forms';
 import { LumaStoreService } from '../../core/services/luma-store.service';
 import { SunflowerMarkComponent } from '../../shared/components/sunflower-mark.component';
 
 @Component({
   selector: 'app-panel-shell',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, FormsModule, SunflowerMarkComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, SunflowerMarkComponent],
   template: `
-    @if (!store.creatorUnlocked()) {
-      <main class="lock-screen">
-        <div class="lock-card">
-          <app-sunflower-mark [size]="96" [bloom]="true" />
-          <h1>Panel privado · {{ store.settings().appName }}</h1>
-          <p>Introduce tu clave local para gestionar tus invitaciones y recuerdos.</p>
-          <input
-            type="password"
-            class="luma-input"
-            placeholder="Clave de acceso"
-            [(ngModel)]="passcodeInput"
-            (keydown.enter)="tryUnlock()"
-          />
-          @if (lockError()) {
-            <p class="lock-err">{{ lockError() }}</p>
-          }
-          <button type="button" class="luma-btn luma-btn--primary" (click)="tryUnlock()">
-            Entrar al panel
-          </button>
-        </div>
-      </main>
-    } @else {
       <div class="panel-layout">
         <!-- Navegación lateral (escritorio) -->
         <aside class="panel-side" aria-label="Navegación principal del panel">
@@ -58,9 +35,9 @@ import { SunflowerMarkComponent } from '../../shared/components/sunflower-mark.c
               <span class="mode-dot"></span>
               <span>{{ store.persistenceMode() === 'SUPABASE_CONFIGURED' ? 'Supabase config.' : 'Demo local' }}</span>
             </div>
-            @if (store.cloud||store.settings().creatorPasscode?.trim()) {
-              <button type="button" class="luma-btn luma-btn--ghost luma-btn--sm" (click)="store.lockCreator()">
-                Bloquear
+            @if (store.cloud) {
+              <button type="button" class="luma-btn luma-btn--ghost luma-btn--sm" (click)="store.logout()">
+                Cerrar sesión
               </button>
             }
           </div>
@@ -88,7 +65,7 @@ import { SunflowerMarkComponent } from '../../shared/components/sunflower-mark.c
             </div>
           }
 
-          @if(store.cloud){<div class="demo-banner">Supabase · Recarga para ver respuestas recientes. <button type="button" (click)="store.lockCreator()">Salir</button></div>}
+          @if(store.cloud){<div class="demo-banner">Supabase · Recarga para ver respuestas recientes. <button type="button" (click)="store.logout()">Cerrar sesión</button></div>}
           <div class="panel-content">
             <router-outlet />
           </div>
@@ -109,40 +86,8 @@ import { SunflowerMarkComponent } from '../../shared/components/sunflower-mark.c
           }
         </nav>
       </div>
-    }
   `,
   styles: `
-    .lock-screen {
-      min-height: 100dvh;
-      display: grid;
-      place-items: center;
-      padding: 1.5rem;
-      background: radial-gradient(circle at 50% 25%, rgba(255, 212, 59, 0.36), transparent 55%), #FFFDF3;
-    }
-
-    .lock-card {
-      width: 100%;
-      max-width: 390px;
-      padding: 2rem 1.6rem;
-      border-radius: 28px;
-      background: #fff;
-      border: 1px solid var(--luma-line);
-      box-shadow: var(--shadow-card);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-      gap: 0.9rem;
-
-      h1 { font-size: 1.5rem; color: var(--luma-forest); }
-      p { color: var(--luma-muted); font-size: 0.9rem; }
-    }
-
-    .lock-err {
-      color: var(--luma-danger) !important;
-      font-weight: 700;
-    }
-
     .panel-layout {
       min-height: 100dvh;
       display: grid;
@@ -375,8 +320,6 @@ import { SunflowerMarkComponent } from '../../shared/components/sunflower-mark.c
 })
 export class PanelShellComponent {
   readonly store = inject(LumaStoreService);
-  passcodeInput = '';
-  readonly lockError = signal('');
 
   readonly navItems = [
     { path: '/panel', label: 'Inicio', icon: '☀', exact: true },
@@ -395,14 +338,4 @@ export class PanelShellComponent {
     { path: '/panel/calendario', short: 'Fecha', icon: '◷', exact: false },
     { path: '/panel/configuracion', short: 'Más', icon: '⚙', exact: false },
   ];
-
-  tryUnlock(): void {
-    const ok = this.store.unlockCreator(this.passcodeInput);
-    if (!ok) {
-      this.lockError.set('Clave incorrecta.');
-    } else {
-      this.lockError.set('');
-      this.passcodeInput = '';
-    }
-  }
 }

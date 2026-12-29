@@ -185,7 +185,6 @@ export interface LumaSettings {
   aboutBody: string;
   supabaseUrl?: string;
   supabaseAnonKey?: string;
-  creatorPasscode?: string; // Optional light local lock in demo mode
 }
 
 export type PersistenceMode = 'LOCAL_DEMO' | 'SUPABASE_CONFIGURED';

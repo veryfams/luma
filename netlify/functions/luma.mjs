@@ -1,23 +1,28 @@
-import { timingSafeEqual } from 'node:crypto';
+import { CLEAR_COOKIE, hasSession, login, logout, sameOrigin } from '../auth.mjs';
 import { catalog } from '../catalog.mjs';
 import { dehydrate, hydrate, mediaOf, upload, GUEST_TTL, OWNER_TTL } from '../photos.mjs';
-const reply = (data, status = 200) =>
-  Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
+const reply = (data, status = 200, headers) =>
+  Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store', ...headers } });
 const fail = (status) => reply({}, status);
-export default async function handler(req) {
+export default async function handler(req, context) {
   const type = req.headers.get('content-type') ?? '';
   const photo = type.startsWith('image/');
   if (req.method !== 'POST' || (!photo && !type.startsWith('application/json'))) return fail(405);
   try {
-    const { SUPABASE_URL: url, SUPABASE_SECRET_KEY: key, LUMA_OWNER_TOKEN: secret } = process.env;
+    const { SUPABASE_URL: url, SUPABASE_SECRET_KEY: key } = process.env;
     const body = photo ? { action: 'photo' } : await req.json();
     const { action, token } = body;
     const guest = action === 'open' || action === 'respond';
     if (!guest) {
-      if (!secret || secret.length < 32) return fail(503);
-      const auth = Buffer.from(req.headers.get('authorization') || ''),
-        expected = Buffer.from('Bearer ' + secret);
-      if (auth.length !== expected.length || !timingSafeEqual(auth, expected)) return fail(401);
+      if (!sameOrigin(req)) return fail(403);
+      if (!url || !key) return fail(503);
+      if (action === 'login')
+        return reply({ ok: true }, 200, { 'Set-Cookie': await login(req, context, body.password) });
+      if (action === 'logout') {
+        await logout(req, body.everywhere === true);
+        return reply({ ok: true }, 200, { 'Set-Cookie': CLEAR_COOKIE });
+      }
+      if (!(await hasSession(req))) return fail(401);
       if (['search', 'movie', 'places'].includes(action)) return await catalog(body, reply);
     } else if (typeof token !== 'string' || !/^[\w-]{24,100}$/.test(token)) return fail(404);
     if (!url || !key) return fail(503);
@@ -48,6 +53,7 @@ export default async function handler(req) {
         return fail(400);
       // Las fotos viven en Storage. El tope solo mide textos y referencias.
       if (!dehydrate(snapshot)) return fail(422);
+      delete snapshot.settings?.creatorPasscode;
       if (Buffer.byteLength(JSON.stringify(snapshot)) > 3500000) return fail(413);
       const tokens = snapshot.invitations.map((i) => i.link.token);
       if (
@@ -61,6 +67,7 @@ export default async function handler(req) {
     const row = await db();
     if (action === 'load') {
       if (row) await hydrate(mediaOf(row.snapshot), OWNER_TTL);
+      delete row?.snapshot.settings?.creatorPasscode;
       return reply(row || { revision: 0 });
     }
     const inv = row?.snapshot.invitations.find((i) => i.link.token === token);
@@ -121,7 +128,7 @@ export default async function handler(req) {
       respondedAt: inv.updatedAt,
     });
     return (await db('PATCH', row.revision, row.snapshot)) ? reply({ ok: true }) : fail(409);
-  } catch {
-    return fail(502);
+  } catch (e) {
+    return fail(e.status || 502);
   }
 }

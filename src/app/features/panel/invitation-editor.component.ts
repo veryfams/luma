@@ -958,6 +958,7 @@ export class InvitationEditorComponent implements OnInit {
         photo = await compressPhoto(file, this.store.cloud ? 1600 : 1100);
         stored = this.store.cloud ? await uploadPhoto(photo.blob) : { dataUrl: await toDataUrl(photo.blob) };
       } catch (e) {
+        this.store.sessionLost(e);
         this.store.showToast(`${file.name}: ${(e as Error).message || 'Imagen no disponible'}`, 'error');
         continue;
       }

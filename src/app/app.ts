@@ -1,24 +1,21 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { LumaStoreService } from './core/services/luma-store.service';
+import { LoginComponent } from './features/panel/login.component';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet],
+  imports: [RouterOutlet, LoginComponent],
   template: `
-    @if(store.cloud && panel && !store.authorized()){
-      <form class="login" (submit)="$event.preventDefault();login(key.value)">
-        <h1>LUMA · Panel privado</h1>
-        <input class="luma-input" #key type="password" autocomplete="current-password" placeholder="Clave privada del creador" required>
-        <button class="luma-btn luma-btn--sun">Entrar</button>
-        <p role="alert">{{error()}}</p>
-      </form>
-    }@else{
+    @if(panel && store.access() !== 'OPEN'){<app-login />}
+    @if(!panel || store.access() === 'OPEN' || store.expired()){
+    <div [hidden]="panel && store.access() !== 'OPEN'">
     @if(store.cloud && (store.pending() || store.lastSaveError())){
       <div class="sync" role="alert">{{store.lastSaveError() ? 'Sin guardar · '+store.lastSaveError() : 'Guardando en Supabase…'}}</div>
     }
     <router-outlet />
+    </div>
     }
     @if (store.toast(); as toast) {
       <div
@@ -34,7 +31,7 @@ import { LumaStoreService } from './core/services/luma-store.service';
     }
   `,
   styles: `
-    .login{max-width:26rem;margin:15vh auto;padding:2rem;display:grid;gap:1rem}
+    [hidden]{display:none}
     .sync{position:sticky;top:0;z-index:200;background:#75251a;color:white;padding:.8rem;text-align:center}
     .luma-toast {
       position: fixed;
@@ -63,9 +60,7 @@ import { LumaStoreService } from './core/services/luma-store.service';
     }
 
     @media (min-width: 900px) {
-      .login{max-width:26rem;margin:15vh auto;padding:2rem;display:grid;gap:1rem}
-    .sync{position:sticky;top:0;z-index:200;background:#75251a;color:white;padding:.8rem;text-align:center}
-    .luma-toast {
+      .luma-toast {
         bottom: 1.5rem;
       }
     }
@@ -81,7 +76,6 @@ import { LumaStoreService } from './core/services/luma-store.service';
 })
 export class App {
   panel=location.pathname.startsWith('/panel')
-  error=signal('')
-  async login(key:string){try{await this.store.login(key)}catch{this.error.set('Revisa la clave y la configuración del servidor.')}}
   readonly store = inject(LumaStoreService);
+  constructor(){if(this.store.cloud&&this.panel)this.store.resume()}
 }

@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import handler from '../netlify/functions/luma.mjs';
-const owner = 'a'.repeat(40);
-process.env.LUMA_OWNER_TOKEN = owner;
+import { authMock, password } from './auth-mock.mjs';
+const auth = await authMock();
+let owner = '';
 process.env.SUPABASE_URL = 'https://test.invalid';
 process.env.SUPABASE_SECRET_KEY = 'server-only';
 const jpg = (n, size = 64) => {
@@ -11,15 +12,15 @@ const jpg = (n, size = 64) => {
   b.writeUInt32BE(n, 8);
   return b;
 };
-const send = (body, type, auth = owner) =>
+const send = (body, type, cookie = owner) =>
   handler(
     new Request('https://luma.invalid', {
       method: 'POST',
-      headers: { 'content-type': type, authorization: 'Bearer ' + auth },
+      headers: { 'content-type': type, 'sec-fetch-site': 'same-origin', cookie },
       body,
     }),
   );
-const call = (data, auth) => send(JSON.stringify(data), 'application/json', auth);
+const call = (data, cookie) => send(JSON.stringify(data), 'application/json', cookie);
 const token = (n) => String(n).padStart(24, 't');
 const plan = (n, media, link = {}) => ({
   id: 'inv' + n,
@@ -29,11 +30,13 @@ const plan = (n, media, link = {}) => ({
   history: [],
   responses: [],
 });
-function supabase(t) {
+async function supabase(t) {
   const db = { row: null, files: new Map(), signed: [], down: false };
   t.mock.method(console, 'error', () => {});
   t.mock.method(global, 'fetch', async (input, opts) => {
     const url = String(input);
+    const known = auth.respond(input, opts);
+    if (known) return known;
     assert.equal(opts.headers.apikey, 'server-only');
     if (url.includes('/storage/v1/')) {
       if (db.down) return new Response('{}', { status: 500 });
@@ -54,10 +57,12 @@ function supabase(t) {
     if (opts.body) db.row = JSON.parse(opts.body);
     return Response.json(db.row ? [db.row] : []);
   });
+  const session = await call({ action: 'login', password }, '');
+  owner = session.headers.get('set-cookie').split(';')[0];
   return db;
 }
 test('solo el creador sube, y se valida el contenido real', async (t) => {
-  const db = supabase(t);
+  const db = await supabase(t);
   assert.equal((await send(jpg(1), 'image/jpeg', 'otra')).status, 401);
   assert.equal((await send('<svg onload=alert(1)>', 'image/jpeg')).status, 415);
   assert.equal((await send(jpg(1, 2_000_001), 'image/jpeg')).status, 413);
@@ -69,7 +74,7 @@ test('solo el creador sube, y se valida el contenido real', async (t) => {
   assert.equal(db.files.size, 1);
 });
 test('el documento guarda referencias y rechaza Base64 y rutas ajenas', async (t) => {
-  const db = supabase(t);
+  const db = await supabase(t);
   const photo = await (await send(jpg(2), 'image/jpeg')).json();
   const save = (media) =>
     call({ action: 'save', revision: 0, snapshot: { invitations: [plan(1, media)] } });
@@ -82,7 +87,7 @@ test('el documento guarda referencias y rechaza Base64 y rutas ajenas', async (t
   assert.equal(stored.dataUrl, '');
 });
 test('el invitado recibe solo sus fotos, con URL temporal y sin la ruta', async (t) => {
-  const db = supabase(t);
+  const db = await supabase(t);
   const [a, b] = await Promise.all([3, 4].map(async (n) => (await send(jpg(n), 'image/jpeg')).json()));
   const expiresAt = new Date(Date.now() + 90_000).toISOString();
   db.row = {
@@ -110,7 +115,7 @@ test('el invitado recibe solo sus fotos, con URL temporal y sin la ruta', async 
   assert.equal((await degraded.json()).media[0].dataUrl, '');
 });
 test('una invitación anterior con Base64 sigue abriendo y acepta respuestas', async (t) => {
-  const db = supabase(t);
+  const db = await supabase(t);
   const dataUrl = 'data:image/jpeg;base64,AAAA';
   db.row = { revision: 1, snapshot: { invitations: [plan(1, [{ id: 'a', dataUrl }])] } };
   const open = await (await call({ action: 'open', token: token(1) }, '')).json();
@@ -120,7 +125,7 @@ test('una invitación anterior con Base64 sigue abriendo y acepta respuestas', a
   assert.equal(db.row.snapshot.invitations[0].media[0].dataUrl, dataUrl);
 });
 test('cuarenta invitaciones con 24 MB de fotos caben en un documento pequeño', async (t) => {
-  const db = supabase(t);
+  const db = await supabase(t);
   const invitations = [];
   for (let n = 0; n < 40; n++) {
     const media = [];

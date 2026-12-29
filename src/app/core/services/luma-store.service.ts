@@ -1,4 +1,4 @@
-import {api,cloud,setOwner} from './cloud';
+import {ApiError,api,cloud} from './cloud';
 import {applyMoved,embedPhotos,isEmbedded,mediaOf,moveEmbedded} from './photos';
 import { Injectable, computed, signal } from '@angular/core';
 import {
@@ -38,14 +38,12 @@ export class LumaStoreService {
   private readonly adapter: PersistenceAdapter = new LocalDemoPersistenceAdapter();
   private readonly _snapshot = signal<LumaStoreSnapshot>(createInitialSnapshot());
   private readonly _toast = signal<ToastMessage | null>(null);
-  private readonly _creatorUnlocked = signal<boolean>(true);
   private readonly _lastSaveError = signal<string | null>(null);
   private readonly _submittedKeys = new Set<string>();
   private toastTimer?: ReturnType<typeof setTimeout>;
 
   readonly snapshot = this._snapshot.asReadonly();
   readonly toast = this._toast.asReadonly();
-  readonly creatorUnlocked = this._creatorUnlocked.asReadonly();
   readonly lastSaveError = this._lastSaveError.asReadonly();
 
   readonly settings = computed(() => this._snapshot().settings);
@@ -102,15 +100,65 @@ export class LumaStoreService {
   readonly pending=signal(0)
   private revision=0
   private queue=Promise.resolve()
-  async login(key:string){
-    setOwner(key.trim())
+  /** CHECKING mientras se comprueba la cookie. LOGIN pide la contraseña. */
+  readonly access=signal<'CHECKING'|'LOGIN'|'OFFLINE'|'OPEN'>(cloud?'CHECKING':'OPEN')
+  readonly accessError=signal('')
+  /** La sesión caducó con el panel abierto: los cambios siguen en memoria. */
+  readonly expired=signal(false)
+  async resume(){
+    this.access.set('CHECKING')
+    try{await this.load()}
+    catch(e){
+      if(e instanceof ApiError&&e.status===401){this.access.set('LOGIN');return}
+      this.accessError.set(this.explain(e))
+      this.access.set('OFFLINE')
+    }
+  }
+  async login(password:string){
     try{
+      await api({action:'login',password})
+    }catch(e){throw Error(this.explain(e))}
+    if(!this.expired()){
+      await this.load().catch(e=>{
+        throw Error(e instanceof ApiError&&e.status===401?'El navegador no guardó la sesión. Permite las cookies de este sitio.':this.explain(e))
+      })
+      return
+    }
+    // Reanuda sin sustituir lo que estaba editando.
+    this.expired.set(false)
+    this._lastSaveError.set(null)
+    this.access.set('OPEN')
+    this.persist(this._snapshot())
+  }
+  async logout(everywhere=false){
+    await this.queue
+    if(this.lastSaveError()&&!confirm('Hay cambios sin guardar. ¿Cerrar sesión de todos modos?'))return
+    try{await api({action:'logout',everywhere});location.replace('/')}
+    catch(e){this.showToast('No se cerró la sesión. '+this.explain(e),'error')}
+  }
+  sessionLost(e:unknown){
+    if(!this.authorized()||!(e instanceof ApiError)||e.status!==401)return
+    this.expired.set(true)
+    this.access.set('LOGIN')
+  }
+  private explain(e:unknown){
+    const messages:Record<number,string>={
+      400:'Escribe tu contraseña.',
+      401:'Contraseña incorrecta.',
+      403:'Abre el panel directamente desde la dirección de LUMA.',
+      429:'Demasiados intentos. Espera 15 minutos y vuelve a probar.',
+      502:'No se pudo conectar con la base de datos. Inténtalo en un momento. Si continúa, revisa las variables de Supabase en Netlify.',
+      503:'El acceso aún no está configurado. Ejecuta npm run password y aplica el SQL en Supabase.',
+    }
+    return e instanceof ApiError?messages[e.status]||e.message:'No se pudo abrir el panel.'
+  }
+  private async load(){
     const data=await api<{revision:number,snapshot?:LumaStoreSnapshot}>({action:'load'})
     this.revision=data.revision
     this._snapshot.set(data.snapshot??createInitialSnapshot())
     this.authorized.set(true)
+    this.access.set('OPEN')
     if(!data.snapshot)this.persist(this._snapshot())
-    }catch(e){setOwner('');throw e}
   }
   async openGuest(token:string){
     return api<Invitation>({action:'open',token})
@@ -136,7 +184,7 @@ export class LumaStoreService {
       const data=await api<{revision:number}>({action:'save',snapshot:document,revision:this.revision})
       this.revision=data.revision
       if(moved.size)this._snapshot.set(applyMoved(this._snapshot(),moved))
-    }).catch(e=>this._lastSaveError.set(e.message||'Error de conexión')).finally(()=>this.pending.update(n=>n-1))
+    }).catch(e=>{this._lastSaveError.set(e.message||'Error de conexión');this.sessionLost(e)}).finally(()=>this.pending.update(n=>n-1))
     return {ok:true}
   }
 
@@ -156,13 +204,8 @@ export class LumaStoreService {
       this.persist(initial);
     }
 
-    const passcode = this._snapshot().settings.creatorPasscode?.trim();
-    if (passcode) {
-      const unlocked = sessionStorage.getItem('luma_creator_unlocked') === '1';
-      this._creatorUnlocked.set(unlocked);
-    } else {
-      this._creatorUnlocked.set(true);
-    }
+    // El bloqueo local antiguo no protegía los datos. El único acceso es el del servidor.
+    delete (this._snapshot().settings as { creatorPasscode?: string }).creatorPasscode;
   }
 
   private persist(next: LumaStoreSnapshot): { ok: boolean; error?: string } {
@@ -186,24 +229,6 @@ export class LumaStoreService {
   dismissToast(): void {
     if (this.toastTimer) clearTimeout(this.toastTimer);
     this._toast.set(null);
-  }
-
-  // --- Creator lock (light local demo guard) ---
-  unlockCreator(passcode: string): boolean {
-    const expected = this.settings().creatorPasscode?.trim();
-    if (!expected || passcode.trim() === expected) {
-      this._creatorUnlocked.set(true);
-      sessionStorage.setItem('luma_creator_unlocked', '1');
-      return true;
-    }
-    return false;
-  }
-
-  lockCreator(): void {
-    if(cloud){setOwner("");location.replace("/");return}
-    if (!this.settings().creatorPasscode?.trim()) return;
-    this._creatorUnlocked.set(false);
-    sessionStorage.removeItem('luma_creator_unlocked');
   }
 
   // --- Queries ---
@@ -533,12 +558,6 @@ export class LumaStoreService {
     const settings = { ...current.settings, ...partial };
     const res = this.persist({ ...current, settings });
     if (res.ok) {
-      if (settings.creatorPasscode?.trim()) {
-        sessionStorage.setItem('luma_creator_unlocked', '1');
-        this._creatorUnlocked.set(true);
-      } else {
-        this._creatorUnlocked.set(true);
-      }
       this.showToast('Configuración guardada.');
     }
     return res.ok;

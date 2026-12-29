@@ -28,10 +28,6 @@ import { LumaStoreService } from '../../core/services/luma-store.service';
             <label class="luma-label">Zona horaria</label>
             <input class="luma-input" [(ngModel)]="defaultTimezone" />
           </div>
-          <div class="luma-field" [hidden]="store.cloud">
-            <label class="luma-label">Clave local del panel (opcional)</label>
-            <input type="password" class="luma-input" [(ngModel)]="creatorPasscode" placeholder="Vacío = sin bloqueo" />
-          </div>
         </div>
       </section>
 
@@ -59,6 +55,19 @@ import { LumaStoreService } from '../../core/services/luma-store.service';
           <button type="button" class="luma-btn luma-btn--soft luma-btn--sm" (click)="movePhotos()">Mover fotografías</button>
         }
       </section>
+
+      @if (store.cloud) {
+        <section class="luma-surface set-card">
+          <h2>Acceso</h2>
+          <p class="luma-hint">
+            La sesión dura 30 días en cada dispositivo. Para cambiar la contraseña ejecuta npm run password en tu computadora. Al cambiarla se cierran todas las sesiones.
+          </p>
+          <div class="set-btns">
+            <button type="button" class="luma-btn luma-btn--soft luma-btn--sm" (click)="store.logout()">Cerrar sesión aquí</button>
+            <button type="button" class="luma-btn luma-btn--danger luma-btn--sm" (click)="store.logout(true)">Cerrar en todos los dispositivos</button>
+          </div>
+        </section>
+      }
 
       <div class="set-save-row">
         <button type="button" class="luma-btn luma-btn--primary" (click)="save()">Guardar configuración</button>
@@ -95,7 +104,6 @@ export class SettingsPageComponent implements OnInit {
   defaultTimezone = '';
   aboutHeadline = '';
   aboutBody = '';
-  creatorPasscode = '';
 
   ngOnInit(): void {
     const s = this.store.settings();
@@ -104,7 +112,6 @@ export class SettingsPageComponent implements OnInit {
     this.defaultTimezone = s.defaultTimezone;
     this.aboutHeadline = s.aboutHeadline;
     this.aboutBody = s.aboutBody;
-    this.creatorPasscode = s.creatorPasscode ?? '';
   }
 
   save(): void {
@@ -114,7 +121,6 @@ export class SettingsPageComponent implements OnInit {
       defaultTimezone: this.defaultTimezone.trim() || 'America/Guayaquil',
       aboutHeadline: this.aboutHeadline.trim(),
       aboutBody: this.aboutBody.trim(),
-      creatorPasscode: this.creatorPasscode.trim(),
     });
   }
 

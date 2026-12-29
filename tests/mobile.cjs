@@ -8,11 +8,14 @@ const { chromium } = require('playwright-core'),
   let row,
     offline = false;
   const handler = (await import('../netlify/functions/luma.mjs')).default;
-  process.env.LUMA_OWNER_TOKEN = 'a'.repeat(40);
+  const { authMock, password } = await import('./auth-mock.mjs');
+  const auth = await authMock();
   process.env.SUPABASE_URL = 'https://test.invalid';
   process.env.SUPABASE_SECRET_KEY = 'test';
   process.env.TMDB_READ_TOKEN = 'test';
   global.fetch = async (url, opts) => {
+    const known = auth.respond(url, opts);
+    if (known) return known;
     if (url.includes('themoviedb'))
       return Response.json(
         url.includes('search')
@@ -62,11 +65,11 @@ const { chromium } = require('playwright-core'),
         const response = await handler(
           new Request('https://test.invalid', { method: 'POST', body, headers: req.headers }),
         );
-        res.writeHead(response.status, { 'Content-Type': 'application/json' });
+        res.writeHead(response.status, Object.fromEntries(response.headers));
         res.end(await response.text());
         return;
       }
-      let file = /^\/(panel|i\/)/.test(req.url) ? '/index.html' : req.url;
+      let file = /^\/($|panel|i\/)/.test(req.url) ? '/index.html' : req.url;
       if (!/^\/[\w.-]+$/.test(file) || !fs.existsSync(root + file)) {
         res.writeHead(404);
         res.end();
@@ -88,14 +91,23 @@ const { chromium } = require('playwright-core'),
     .listen(0, '127.0.0.1');
   let browser;
   try {
-    browser = await chromium.launch({ channel: 'msedge', headless: true });
+    browser = await chromium.launch({
+      channel: 'msedge',
+      headless: true,
+      // Varias páginas abiertas: Edge no debe congelar las que quedan detrás.
+      args: [
+        '--disable-backgrounding-occluded-windows',
+        '--disable-renderer-backgrounding',
+        '--disable-background-timer-throttling',
+      ],
+    });
     const base = 'http://127.0.0.1:' + server.address().port;
     async function page() {
       const p = await browser.newPage({
         viewport: { width: 360, height: 800 },
         reducedMotion: 'reduce',
       });
-      p.setDefaultTimeout(5500);
+      p.setDefaultTimeout(15000);
       p.on('pageerror', (e) => console.log('error', e.message.slice(0, 160)));
       const green = await p.evaluate(() => {
         const canvas = document.createElement('canvas');
@@ -123,9 +135,15 @@ const { chromium } = require('playwright-core'),
     const p = await page();
     async function login(p, path) {
       await p.goto(base + path);
-      await p.locator('input[type=password]').fill(process.env.LUMA_OWNER_TOKEN);
-      await p.getByText('Entrar', { exact: true }).click();
+      await p.locator('input[type=password]').waitFor();
+      await p.locator('input[type=password]').fill(password);
+      await p.getByRole('button', { name: 'Entrar' }).click();
     }
+    await p.goto(base + '/panel');
+    await p.locator('input[type=password]').fill('una frase equivocada');
+    await p.getByRole('button', { name: 'Entrar' }).click();
+    await p.getByText('Contraseña incorrecta.').waitFor();
+    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
     await login(p, '/panel/crear');
     await p.locator('#catalog').fill('Avengers Doom');
     await p.getByText('Elegir', { exact: true }).click();
@@ -155,13 +173,38 @@ const { chromium } = require('playwright-core'),
     await g.getByText('Enviar mi respuesta').click();
     await g.locator('[data-scene=CONFIRM]').waitFor();
     assert.equal(row.snapshot.invitations[0].status, 'CONFIRMED');
-    await login(p, '/panel');
+    await p.goto(base + '/panel');
     await p.getByText('Avengers: Doomsday').first().waitFor();
     await p.goto(base + '/panel/calendario');
-    await p.locator('input[type=password]').fill(process.env.LUMA_OWNER_TOKEN);
-    await p.getByText('Entrar', { exact: true }).click();
     await p.getByText('Avengers: Doomsday', { exact: false }).first().waitFor();
     console.log('mobile flow OK, simulated providers');
+    // Sesión: cookie invisible para la página, otro dispositivo, caducidad y cierre.
+    assert.equal(await p.evaluate(() => document.cookie), '');
+    const stored = await p.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+    assert.equal(stored, '[{},{}]');
+    const before = row.snapshot.invitations.length;
+    const other = await page();
+    await login(other, '/panel/crear');
+    await other.locator('input[placeholder^="Ej"], #catalog').first().waitFor();
+    await other.locator('.ed-step').nth(1).click();
+    auth.sessions.clear();
+    await other.getByText('Guardar', { exact: true }).first().click();
+    await other.getByText('Tu sesión terminó.', { exact: false }).first().waitFor();
+    await other.locator('input[type=password]').fill(password);
+    await other.getByRole('button', { name: 'Entrar' }).click();
+    await other.locator('.ed-step').nth(1).waitFor();
+    await other.waitForFunction(() => !document.querySelector('.sync'));
+    assert.equal(row.snapshot.invitations.length, before + 1);
+    await other.getByRole('button', { name: 'Cerrar sesión' }).last().click();
+    await other.waitForURL(base + '/');
+    await other.goto(base + '/panel');
+    await other.locator('input[type=password]').waitFor();
+    assert.equal(auth.sessions.size, 0);
+    await other.close();
+    await p.bringToFront();
+    await login(p, '/panel');
+    await p.getByText('Avengers: Doomsday').first().waitFor();
+    console.log('session OK: persistence, second device, expiry without loss, logout');
     // Fotos privadas: subida desde el editor y traslado de una invitación anterior con Base64.
     const photo = await p.evaluate(() => {
       const canvas = document.createElement('canvas');
@@ -172,7 +215,7 @@ const { chromium } = require('playwright-core'),
       ctx.fillRect(0, 0, 2400, 1200);
       return canvas.toDataURL('image/png').split(',')[1];
     });
-    await login(p, '/panel/crear');
+    await p.goto(base + '/panel/crear');
     await p.locator('.ed-step').nth(2).click();
     await p
       .locator('input[type=file]')
@@ -192,7 +235,7 @@ const { chromium } = require('playwright-core'),
       { ...own, id: 'legacy', storagePath: undefined, dataUrl: 'data:image/png;base64,' + photo },
     ];
     row = JSON.parse(JSON.stringify(row));
-    await login(p, '/panel/configuracion');
+    await p.goto(base + '/panel/configuracion');
     const download = p.waitForEvent('download');
     await p.getByText('Mover fotografías', { exact: true }).click();
     const backup = JSON.parse(fs.readFileSync(await (await download).path(), 'utf8'));
