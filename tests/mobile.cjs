@@ -1,0 +1,253 @@
+const { chromium } = require('playwright-core'),
+  fs = require('fs'),
+  http = require('http'),
+  assert = require('node:assert/strict');
+(async () => {
+  const root = 'dist/luma/browser';
+  const files = new Map();
+  let row,
+    offline = false;
+  const handler = (await import('../netlify/functions/luma.mjs')).default;
+  process.env.LUMA_OWNER_TOKEN = 'a'.repeat(40);
+  process.env.SUPABASE_URL = 'https://test.invalid';
+  process.env.SUPABASE_SECRET_KEY = 'test';
+  process.env.TMDB_READ_TOKEN = 'test';
+  global.fetch = async (url, opts) => {
+    if (url.includes('themoviedb'))
+      return Response.json(
+        url.includes('search')
+          ? {
+              results: [
+                {
+                  id: 1,
+                  title: 'Avengers: Doomsday',
+                  release_date: '2026',
+                  original_title: 'Avengers: Doomsday',
+                },
+              ],
+            }
+          : {
+              title: 'Avengers: Doomsday',
+              genres: [{ name: 'Acción' }],
+              poster_path: '/green.jpg',
+              backdrop_path: '/missing.jpg',
+              overview: 'Test',
+              runtime: 100,
+            },
+      );
+    if (url.endsWith('/object/sign/luma-photos'))
+      return Response.json(
+        JSON.parse(opts.body).paths.map((path) => ({
+          path,
+          error: null,
+          signedURL: '/object/sign/luma-photos/' + path + '?token=temp',
+        })),
+      );
+    if (url.includes('/storage/v1/object/')) {
+      files.set(url.split('/luma-photos/')[1], {
+        body: Buffer.from(opts.body),
+        contentType: opts.headers['Content-Type'],
+      });
+      return Response.json({});
+    }
+    if (opts.body) row = JSON.parse(opts.body);
+    return Response.json(row ? [row] : []);
+  };
+  const server = http
+    .createServer(async (req, res) => {
+      if (req.url.includes('/functions/') || req.url.includes('functions/luma')) {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const body = Buffer.concat(chunks);
+        const response = await handler(
+          new Request('https://test.invalid', { method: 'POST', body, headers: req.headers }),
+        );
+        res.writeHead(response.status, { 'Content-Type': 'application/json' });
+        res.end(await response.text());
+        return;
+      }
+      let file = /^\/(panel|i\/)/.test(req.url) ? '/index.html' : req.url;
+      if (!/^\/[\w.-]+$/.test(file) || !fs.existsSync(root + file)) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      res.setHeader(
+        'Content-Type',
+        file.endsWith('.js')
+          ? 'application/javascript'
+          : file.endsWith('.css')
+            ? 'text/css'
+            : 'text/html',
+      );
+      let data = fs.readFileSync(root + file);
+      if (file === '/index.html' && !offline)
+        data = data.toString().replace('<head>', '<head><meta name="luma-cloud">');
+      res.end(data);
+    })
+    .listen(0, '127.0.0.1');
+  let browser;
+  try {
+    browser = await chromium.launch({ channel: 'msedge', headless: true });
+    const base = 'http://127.0.0.1:' + server.address().port;
+    async function page() {
+      const p = await browser.newPage({
+        viewport: { width: 360, height: 800 },
+        reducedMotion: 'reduce',
+      });
+      p.setDefaultTimeout(5500);
+      p.on('pageerror', (e) => console.log('error', e.message.slice(0, 160)));
+      const green = await p.evaluate(() => {
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#10bc45';
+        ctx.fillRect(0, 0, 300, 150);
+        return canvas.toDataURL().split(',')[1];
+      });
+      await p.route(/^https:/, (r) =>
+        r.request().url().includes('green.jpg')
+          ? r.fulfill({
+              contentType: 'image/png',
+              headers: { 'access-control-allow-origin': '*' },
+              body: Buffer.from(green, 'base64'),
+            })
+          : r.request().url().includes('/object/sign/')
+            ? r.fulfill({
+                ...files.get(r.request().url().split('/luma-photos/')[1].split('?')[0]),
+                headers: { 'access-control-allow-origin': '*' },
+              })
+            : r.abort(),
+      );
+      return p;
+    }
+    const p = await page();
+    async function login(p, path) {
+      await p.goto(base + path);
+      await p.locator('input[type=password]').fill(process.env.LUMA_OWNER_TOKEN);
+      await p.getByText('Entrar', { exact: true }).click();
+    }
+    await login(p, '/panel/crear');
+    await p.locator('#catalog').fill('Avengers Doom');
+    await p.getByText('Elegir', { exact: true }).click();
+    await p.locator('app-media-picker').waitFor();
+    await p.getByText('Generar experiencia', { exact: true }).waitFor();
+    await p.waitForTimeout(350);
+    console.log('editor width', await p.evaluate(() => document.documentElement.scrollWidth));
+    await p.getByText('Guardar', { exact: true }).first().click();
+    await p.getByText('Invitación guardada.',{exact:true}).waitFor();
+    const inv = row.snapshot.invitations[0];
+    assert.equal(inv.title, 'Avengers: Doomsday');
+    assert.equal(inv.media.length, 2);
+    console.log('palette', inv.theme.backgroundColor);
+    assert.equal(inv.theme.backgroundColor,'#021a0a');
+    const g = await page();
+    await g.goto(base + '/i/' + inv.link.token);
+    await g.reload();
+    await g.locator('.cx-flower-stage app-sunflower-mark').click();
+    await g.getByText('Revelar la película').click();
+    await g.locator('.cx-poster-title').waitFor();
+    await g.locator('.cx-poster-img').waitFor();
+    await g.locator('.still').waitFor({ state: 'detached' });
+    console.log('poster width', await g.evaluate(() => document.documentElement.scrollWidth));
+    await g.getByText('Ver mi entrada', { exact: false }).click();
+    await g.locator('.cx-stage .cx-cta-sun').first().click();
+    await g.getByText('¡De una!', { exact: true }).click();
+    await g.getByText('Enviar mi respuesta').click();
+    await g.locator('[data-scene=CONFIRM]').waitFor();
+    assert.equal(row.snapshot.invitations[0].status, 'CONFIRMED');
+    await login(p, '/panel');
+    await p.getByText('Avengers: Doomsday').first().waitFor();
+    await p.goto(base + '/panel/calendario');
+    await p.locator('input[type=password]').fill(process.env.LUMA_OWNER_TOKEN);
+    await p.getByText('Entrar', { exact: true }).click();
+    await p.getByText('Avengers: Doomsday', { exact: false }).first().waitFor();
+    console.log('mobile flow OK, simulated providers');
+    // Fotos privadas: subida desde el editor y traslado de una invitación anterior con Base64.
+    const photo = await p.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 2400;
+      canvas.height = 1200;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ff3300';
+      ctx.fillRect(0, 0, 2400, 1200);
+      return canvas.toDataURL('image/png').split(',')[1];
+    });
+    await login(p, '/panel/crear');
+    await p.locator('.ed-step').nth(2).click();
+    await p
+      .locator('input[type=file]')
+      .first()
+      .setInputFiles({ name: 'propia.png', mimeType: 'image/png', buffer: Buffer.from(photo, 'base64') });
+    await p.locator('.media-thumb img').waitFor();
+    await p.getByText('Generar experiencia', { exact: true }).waitFor();
+    await p.getByText('Guardar', { exact: true }).first().click();
+    await p.getByText('Invitación guardada.', { exact: true }).waitFor();
+    const own = row.snapshot.invitations[0].media[0];
+    assert.equal(own.dataUrl, '');
+    assert.equal(own.width, 1600);
+    assert.ok(files.get(own.storagePath).body.length < 100000);
+    assert.equal(JSON.stringify(row).includes('data:image'), false);
+    const legacy = row.snapshot.invitations[1];
+    legacy.media = [
+      { ...own, id: 'legacy', storagePath: undefined, dataUrl: 'data:image/png;base64,' + photo },
+    ];
+    row = JSON.parse(JSON.stringify(row));
+    await login(p, '/panel/configuracion');
+    const download = p.waitForEvent('download');
+    await p.getByText('Mover fotografías', { exact: true }).click();
+    const backup = JSON.parse(fs.readFileSync(await (await download).path(), 'utf8'));
+    assert.ok(backup.invitations.slice(0, 2).every((i) => i.media[0].dataUrl.startsWith('data:image')));
+    await p.getByText('Fotografías en almacenamiento privado.', { exact: true }).waitFor();
+    const movedPhoto = row.snapshot.invitations[1].media[0];
+    assert.deepEqual(files.get(movedPhoto.storagePath).body, Buffer.from(photo, 'base64'));
+    assert.equal(JSON.stringify(row).includes('data:image'), false);
+    await g.goto(base + '/i/' + legacy.link.token);
+    await g.locator('.cx-flower-stage app-sunflower-mark').click();
+    await g.getByText('Revelar la película').click();
+    await g.waitForFunction(() => document.querySelector('.cx-poster-img')?.naturalWidth === 2400);
+    console.log('private photos OK: upload, migration, backup, guest');
+    offline = true;
+    const local = await page();
+    await local.goto(base + '/panel/crear');
+    await local.locator('.ed-step').nth(2).click();
+    const png = await local.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ff3300';
+      ctx.fillRect(0, 0, 300, 150);
+      return canvas.toDataURL().split(',')[1];
+    });
+    await local
+      .locator('input[type=file]')
+      .first()
+      .setInputFiles({
+        name: 'test.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from(png, 'base64'),
+      });
+    await local.locator('.media-thumb img').waitFor();
+    await local.getByText('Generar experiencia',{exact:true}).waitFor();
+    console.log(
+      'own image width',
+      await local.evaluate(() => document.documentElement.scrollWidth),
+    );
+    await local.locator('.ed-step').nth(3).click();
+    assert.equal(await local.locator('input[type=color]').nth(2).inputValue(), '#240700');
+    await local.locator('input[type=color]').first().fill('#eeccaa');
+    await local.getByText('Guardar', { exact: true }).first().click();
+    await local.waitForTimeout(250);
+    await local.reload();
+    const saved = await local.evaluate(
+      () => JSON.parse(localStorage.getItem('luma_store_v1')).invitations[0],
+    );
+    assert.equal(saved.theme.primaryColor, '#eeccaa');
+    assert.equal(saved.media[0].provider, 'Propia');
+    console.log('upload + palette + edit + local reload OK');
+  } finally {
+    await browser?.close();
+    server.close();
+  }
+})().catch((e) => {
+  console.error(e.message.slice(0, 300));
+  process.exitCode = 1;
+});
