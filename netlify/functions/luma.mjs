@@ -1,51 +1,54 @@
-import { CLEAR_COOKIE, hasSession, login, logout, sameOrigin } from '../auth.mjs';
+import {
+  CLEAR_COOKIE,
+  activate,
+  createLink,
+  currentSession,
+  listDevices,
+  renew,
+  revoke,
+  sameOrigin,
+} from '../auth.mjs';
 import { catalog } from '../catalog.mjs';
 import { dehydrate, hydrate, mediaOf, upload, GUEST_TTL, OWNER_TTL } from '../photos.mjs';
+import { rest } from '../supabase.mjs';
 const reply = (data, status = 200, headers) =>
   Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store', ...headers } });
 const fail = (status) => reply({}, status);
-export default async function handler(req, context) {
+export default async function handler(req) {
   const type = req.headers.get('content-type') ?? '';
   const photo = type.startsWith('image/');
   if (req.method !== 'POST' || (!photo && !type.startsWith('application/json'))) return fail(405);
+  let guest = false;
   try {
-    const { SUPABASE_URL: url, SUPABASE_SECRET_KEY: key } = process.env;
     const body = photo ? { action: 'photo' } : await req.json();
     const { action, token } = body;
-    const guest = action === 'open' || action === 'respond';
+    let session;
+    guest = action === 'open' || action === 'respond';
     if (!guest) {
       if (!sameOrigin(req)) return fail(403);
-      if (!url || !key) return fail(503);
-      if (action === 'login')
-        return reply({ ok: true }, 200, { 'Set-Cookie': await login(req, context, body.password) });
-      if (action === 'logout') {
-        await logout(req, body.everywhere === true);
-        return reply({ ok: true }, 200, { 'Set-Cookie': CLEAR_COOKIE });
+      if (action === 'activate')
+        return reply({ ok: true }, 200, { 'Set-Cookie': await activate(req, body.link) });
+      session = await currentSession(req);
+      if (!session) return fail(401);
+      if (action === 'link') return reply(await createLink());
+      if (action === 'devices') return reply(await listDevices(session));
+      if (action === 'revoke') {
+        await revoke(session, body.id);
+        const own = body.id === session.id;
+        return reply({ ok: true }, 200, own ? { 'Set-Cookie': CLEAR_COOKIE } : undefined);
       }
-      if (!(await hasSession(req))) return fail(401);
       if (['search', 'movie', 'places'].includes(action)) return await catalog(body, reply);
     } else if (typeof token !== 'string' || !/^[\w-]{24,100}$/.test(token)) return fail(404);
-    if (!url || !key) return fail(503);
     if (photo) return await upload(req, reply);
     async function db(method = 'GET', revision, snapshot) {
-      const response = await fetch(
-        url +
-          '/rest/v1/luma_state' +
-          (method === 'POST' ? '' : '?id=eq.1' + (revision ? '&revision=eq.' + revision : '')),
-        {
-          method,
-          headers: {
-            apikey: key,
-            'Content-Type': 'application/json',
-            Prefer: 'return=representation',
-          },
-          body: snapshot ? JSON.stringify({ id: 1, revision: revision + 1, snapshot }) : undefined,
-          signal: AbortSignal.timeout(9000),
-        },
-      );
-      if (response.status === 409) return null;
-      if (!response.ok) throw Error();
-      return (await response.json())[0];
+      const query = method === 'POST' ? '' : '?id=eq.1' + (revision ? '&revision=eq.' + revision : '');
+      const rows = await rest('luma_state' + query, {
+        method,
+        accept: [409],
+        prefer: 'return=representation',
+        body: snapshot && { id: 1, revision: revision + 1, snapshot },
+      });
+      return rows?.[0];
     }
     if (action === 'save') {
       const { revision, snapshot } = body;
@@ -64,15 +67,15 @@ export default async function handler(req, context) {
       const row = await db(revision ? 'PATCH' : 'POST', revision, snapshot);
       return row ? reply({ revision: row.revision }) : fail(409);
     }
+    if (!guest && action !== 'load') return fail(404);
     const row = await db();
     if (action === 'load') {
       if (row) await hydrate(mediaOf(row.snapshot), OWNER_TTL);
       delete row?.snapshot.settings?.creatorPasscode;
-      return reply(row || { revision: 0 });
+      return reply(row || { revision: 0 }, 200, await renew(session));
     }
     const inv = row?.snapshot.invitations.find((i) => i.link.token === token);
     if (
-      !guest ||
       !inv ||
       !inv.link.active ||
       inv.link.revokedAt ||
@@ -129,6 +132,7 @@ export default async function handler(req, context) {
     });
     return (await db('PATCH', row.revision, row.snapshot)) ? reply({ ok: true }) : fail(409);
   } catch (e) {
-    return fail(e.status || 502);
+    // El motivo orienta al administrador. Al invitado no se le muestra.
+    return reply(!guest && e.reason ? { reason: e.reason } : {}, e.status || 502);
   }
 }

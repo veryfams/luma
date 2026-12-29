@@ -1,11 +1,12 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LumaStoreService } from '../../core/services/luma-store.service';
+import { DevicesComponent } from './devices.component';
 
 @Component({
   selector: 'app-settings-page',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, DevicesComponent],
   template: `
     <div class="set-page">
       <header>
@@ -58,14 +59,7 @@ import { LumaStoreService } from '../../core/services/luma-store.service';
 
       @if (store.cloud) {
         <section class="luma-surface set-card">
-          <h2>Acceso</h2>
-          <p class="luma-hint">
-            La sesión dura 30 días en cada dispositivo. Para cambiar la contraseña ejecuta npm run password en tu computadora. Al cambiarla se cierran todas las sesiones.
-          </p>
-          <div class="set-btns">
-            <button type="button" class="luma-btn luma-btn--soft luma-btn--sm" (click)="store.logout()">Cerrar sesión aquí</button>
-            <button type="button" class="luma-btn luma-btn--danger luma-btn--sm" (click)="store.logout(true)">Cerrar en todos los dispositivos</button>
-          </div>
+          <app-devices />
         </section>
       }
 

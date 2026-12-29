@@ -1,5 +1,5 @@
 import { Component, inject } from '@angular/core';
-import { RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { LumaStoreService } from './core/services/luma-store.service';
 import { LoginComponent } from './features/panel/login.component';
 
@@ -77,5 +77,16 @@ import { LoginComponent } from './features/panel/login.component';
 export class App {
   panel=location.pathname.startsWith('/panel')
   readonly store = inject(LumaStoreService);
-  constructor(){if(this.store.cloud&&this.panel)this.store.resume()}
+  constructor(){
+    if(!this.store.cloud||!this.panel)return
+    this.store.takeActivationLink()
+    // Enlace pegado con LUMA ya abierta: el enrutador es quien escribe la dirección.
+    const router=inject(Router)
+    router.events.subscribe(e=>{
+      if(!(e instanceof NavigationEnd)||!e.urlAfterRedirects.includes('#activar='))return
+      this.store.takeActivationLink()
+      router.navigateByUrl(e.urlAfterRedirects.split('#')[0],{replaceUrl:true})
+    })
+    this.store.resume()
+  }
 }

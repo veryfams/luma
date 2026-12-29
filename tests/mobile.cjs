@@ -8,8 +8,8 @@ const { chromium } = require('playwright-core'),
   let row,
     offline = false;
   const handler = (await import('../netlify/functions/luma.mjs')).default;
-  const { authMock, password } = await import('./auth-mock.mjs');
-  const auth = await authMock();
+  const { authMock } = await import('./auth-mock.mjs');
+  const auth = authMock();
   process.env.SUPABASE_URL = 'https://test.invalid';
   process.env.SUPABASE_SECRET_KEY = 'test';
   process.env.TMDB_READ_TOKEN = 'test';
@@ -103,10 +103,11 @@ const { chromium } = require('playwright-core'),
     });
     const base = 'http://127.0.0.1:' + server.address().port;
     async function page() {
-      const p = await browser.newPage({
+      const context = await browser.newContext({
         viewport: { width: 360, height: 800 },
         reducedMotion: 'reduce',
       });
+      const p = await context.newPage();
       p.setDefaultTimeout(15000);
       p.on('pageerror', (e) => console.log('error', e.message.slice(0, 160)));
       const green = await p.evaluate(() => {
@@ -134,16 +135,22 @@ const { chromium } = require('playwright-core'),
     }
     const p = await page();
     async function login(p, path) {
-      await p.goto(base + path);
-      await p.locator('input[type=password]').waitFor();
-      await p.locator('input[type=password]').fill(password);
-      await p.getByRole('button', { name: 'Entrar' }).click();
+      await p.goto(base + '/panel#activar=' + auth.issue());
+      await p.getByRole('button', { name: 'Autorizar este dispositivo' }).click();
+      await p.locator('app-panel-shell').waitFor();
+      assert.equal(p.url(), base + '/panel');
+      if (path !== '/panel') await p.goto(base + path);
     }
     await p.goto(base + '/panel');
-    await p.locator('input[type=password]').fill('una frase equivocada');
-    await p.getByRole('button', { name: 'Entrar' }).click();
-    await p.getByText('Contraseña incorrecta.').waitFor();
+    await p.getByText('Este dispositivo no está autorizado.', { exact: false }).waitFor();
+    assert.equal(await p.locator('input').count(), 0);
+    // Un enlace usado, pegado en la misma pestaña, no autoriza.
+    await p.goto(base + '/panel#activar=' + 'x'.repeat(43));
+    await p.getByRole('button', { name: 'Autorizar este dispositivo' }).click();
+    await p.getByText('El enlace ya se usó o venció.', { exact: false }).waitFor();
     if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
+    if (process.env.SHOT) await p.goto(base + '/panel#activar=' + auth.issue());
+    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + '.link.png' });
     await login(p, '/panel/crear');
     await p.locator('#catalog').fill('Avengers Doom');
     await p.getByText('Elegir', { exact: true }).click();
@@ -189,22 +196,46 @@ const { chromium } = require('playwright-core'),
     await other.locator('.ed-step').nth(1).click();
     auth.sessions.clear();
     await other.getByText('Guardar', { exact: true }).first().click();
-    await other.getByText('Tu sesión terminó.', { exact: false }).first().waitFor();
-    await other.locator('input[type=password]').fill(password);
-    await other.getByRole('button', { name: 'Entrar' }).click();
+    await other.getByText('Tus cambios siguen aquí', { exact: false }).waitFor();
+    // Se autoriza desde otra pestaña del mismo navegador y se retoma la edición.
+    const tab = await other.context().newPage();
+    await tab.route(/^https:/, (r) => r.abort());
+    await login(tab, '/panel');
+    await tab.close();
+    await other.getByRole('button', { name: 'Comprobar de nuevo' }).click();
     await other.locator('.ed-step').nth(1).waitFor();
     await other.waitForFunction(() => !document.querySelector('.sync'));
     assert.equal(row.snapshot.invitations.length, before + 1);
-    await other.getByRole('button', { name: 'Cerrar sesión' }).last().click();
+    // Desde Configuración se autoriza otro dispositivo y luego se revoca cada uno.
+    other.on('dialog', (d) => d.accept());
+    await other.goto(base + '/panel/configuracion');
+    await other.getByText('este dispositivo', { exact: false }).first().waitFor();
+    await other.getByRole('button', { name: 'Autorizar otro dispositivo' }).click();
+    const link = await other.locator('#activation').inputValue();
+    assert.ok(link.startsWith(base + '/panel#activar='));
+    if (process.env.SHOT) await other.locator('app-devices').screenshot({ path: process.env.SHOT + '.devices.png' });
+    assert.ok((await other.evaluate(() => document.documentElement.scrollWidth)) <= 360);
+    await p.bringToFront();
+    await p.goto(link);
+    await p.getByRole('button', { name: 'Autorizar este dispositivo' }).click();
+    await p.locator('app-panel-shell').waitFor();
+    assert.equal(auth.sessions.size, 2);
+    await other.bringToFront();
+    await other.reload();
+    await other.getByRole('button', { name: 'Revocar los demás' }).click();
+    await other.waitForFunction(() => document.querySelectorAll('app-devices li').length === 1);
+    await p.goto(base + '/panel');
+    await p.getByText('Este dispositivo no está autorizado.', { exact: false }).waitFor();
+    await other.getByRole('button', { name: 'Revocar', exact: true }).click();
     await other.waitForURL(base + '/');
     await other.goto(base + '/panel');
-    await other.locator('input[type=password]').waitFor();
+    await other.getByText('Este dispositivo no está autorizado.', { exact: false }).waitFor();
     assert.equal(auth.sessions.size, 0);
     await other.close();
     await p.bringToFront();
     await login(p, '/panel');
     await p.getByText('Avengers: Doomsday').first().waitFor();
-    console.log('session OK: persistence, second device, expiry without loss, logout');
+    console.log('access OK: one-time link, persistence, second device, revocation without loss');
     // Fotos privadas: subida desde el editor y traslado de una invitación anterior con Base64.
     const photo = await p.evaluate(() => {
       const canvas = document.createElement('canvas');

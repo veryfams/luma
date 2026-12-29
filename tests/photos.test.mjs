@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import handler from '../netlify/functions/luma.mjs';
-import { authMock, password } from './auth-mock.mjs';
-const auth = await authMock();
+import { authMock } from './auth-mock.mjs';
+const auth = authMock();
 let owner = '';
 process.env.SUPABASE_URL = 'https://test.invalid';
 process.env.SUPABASE_SECRET_KEY = 'server-only';
@@ -57,7 +57,7 @@ async function supabase(t) {
     if (opts.body) db.row = JSON.parse(opts.body);
     return Response.json(db.row ? [db.row] : []);
   });
-  const session = await call({ action: 'login', password }, '');
+  const session = await call({ action: 'activate', link: auth.issue() }, '');
   owner = session.headers.get('set-cookie').split(';')[0];
   return db;
 }

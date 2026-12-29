@@ -1,5 +1,6 @@
 // Fotografías privadas en Supabase Storage. Solo se ejecuta en el servidor.
 import { createHash } from 'node:crypto';
+import { publicUrl, supabase } from './supabase.mjs';
 export const BUCKET = 'luma-photos';
 export const MAX_PHOTO = 2_000_000;
 export const GUEST_TTL = 60 * 60;
@@ -16,15 +17,7 @@ function sniff(bytes) {
     return 'webp';
   return null;
 }
-function storage(path, init) {
-  const { SUPABASE_URL: url, SUPABASE_SECRET_KEY: key } = process.env;
-  return fetch(url + '/storage/v1' + path, {
-    method: 'POST',
-    ...init,
-    headers: { apikey: key, ...init.headers },
-    signal: AbortSignal.timeout(9000),
-  });
-}
+const storage = (path, init) => supabase('/storage/v1' + path, { method: 'POST', ...init });
 /** Todas las imágenes que puede contener la instantánea del creador. */
 export function mediaOf(snapshot) {
   return [
@@ -59,10 +52,9 @@ export async function hydrate(media, ttl) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ expiresIn: ttl, paths: paths.slice(i, i + 500) }),
       });
-      if (!response.ok) throw Error();
       for (const x of await response.json())
         if (x.signedURL && !x.error)
-          urls.set(x.path, process.env.SUPABASE_URL + '/storage/v1' + x.signedURL);
+          urls.set(x.path, publicUrl('/storage/v1' + x.signedURL));
     } catch {
       console.error('LUMA: no se pudieron firmar fotografías');
     }
@@ -77,7 +69,7 @@ export async function upload(req, reply) {
   const type = sniff(bytes);
   if (!type) return reply({}, 415);
   const storagePath = 'photos/' + createHash('sha256').update(bytes).digest('hex') + '.' + type;
-  const response = await storage('/object/' + BUCKET + '/' + storagePath, {
+  await storage('/object/' + BUCKET + '/' + storagePath, {
     headers: {
       'Content-Type': MIME[type],
       'x-upsert': 'true',
@@ -85,7 +77,6 @@ export async function upload(req, reply) {
     },
     body: bytes,
   });
-  if (!response.ok) return reply({}, 502);
   const photo = { storagePath, dataUrl: '' };
   await hydrate([photo], OWNER_TTL);
   return photo.dataUrl ? reply(photo) : reply({}, 502);

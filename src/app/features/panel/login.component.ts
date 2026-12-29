@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { LumaStoreService } from '../../core/services/luma-store.service';
 import { SunflowerMarkComponent } from '../../shared/components/sunflower-mark.component';
 
@@ -7,51 +7,36 @@ import { SunflowerMarkComponent } from '../../shared/components/sunflower-mark.c
   imports: [SunflowerMarkComponent],
   template: `
     <main class="lock-screen">
-      <form class="lock-card" (submit)="$event.preventDefault(); enter(password)">
+      <section class="lock-card">
         <app-sunflower-mark [size]="96" [bloom]="true" />
         <h1>Panel privado · LUMA</h1>
         @if (store.access() === 'CHECKING') {
           <p role="status">Abriendo tu panel…</p>
-        } @else if (store.access() === 'OFFLINE') {
-          <p class="lock-err" role="alert">{{ store.accessError() }}</p>
-          <button type="button" class="luma-btn luma-btn--primary" (click)="store.resume()">
-            Reintentar
-          </button>
         } @else {
-          <p>
-            {{
-              store.expired()
-                ? 'Tu sesión terminó. Entra de nuevo para continuar sin perder tus cambios.'
-                : 'Escribe tu contraseña. La sesión durará 30 días en este dispositivo.'
-            }}
-          </p>
-        }
-        <input type="text" name="username" value="LUMA" autocomplete="username" hidden />
-        <input
-          #password
-          [hidden]="store.access() !== 'LOGIN'"
-          [type]="visible() ? 'text' : 'password'"
-          class="luma-input"
-          name="password"
-          autocomplete="current-password"
-          autocapitalize="none"
-          spellcheck="false"
-          aria-label="Contraseña"
-          placeholder="Contraseña"
-          required
-        />
-        @if (store.access() === 'LOGIN') {
-          <label class="show">
-            <input type="checkbox" (change)="visible.set(!visible())" /> Mostrar contraseña
-          </label>
-          @if (error()) {
-            <p class="lock-err" role="alert">{{ error() }}</p>
+          @if (store.accessError()) {
+            <p class="lock-err" role="alert">{{ store.accessError() }}</p>
           }
-          <button class="luma-btn luma-btn--primary" [disabled]="busy()">
-            {{ busy() ? 'Entrando…' : 'Entrar' }}
-          </button>
+          @if (store.activationLink()) {
+            <p>Autoriza este dispositivo una vez. Después entrarás directamente al panel.</p>
+            <button type="button" class="luma-btn luma-btn--primary" (click)="store.activate()">
+              Autorizar este dispositivo
+            </button>
+          } @else {
+            @if (store.access() === 'LOCKED') {
+              <p>
+                {{
+                  store.expired()
+                    ? 'Este dispositivo ya no está autorizado. Tus cambios siguen aquí: abre un enlace de activación en otra pestaña y vuelve.'
+                    : 'Este dispositivo no está autorizado. Abre aquí un enlace de activación, creado en Configuración desde otro dispositivo.'
+                }}
+              </p>
+            }
+            <button type="button" class="luma-btn luma-btn--primary" (click)="store.resume()">
+              Comprobar de nuevo
+            </button>
+          }
         }
-      </form>
+      </section>
     </main>
   `,
   styles: `
@@ -77,29 +62,11 @@ import { SunflowerMarkComponent } from '../../shared/components/sunflower-mark.c
       gap: 0.9rem;
 
       h1 { font-size: 1.5rem; color: var(--luma-forest); }
-      p, .show { color: var(--luma-muted); font-size: 0.9rem; }
+      p { color: var(--luma-muted); font-size: 0.9rem; }
     }
-    [hidden] { display: none; }
     .lock-card .lock-err { color: var(--luma-danger); font-weight: 700; }
   `,
 })
 export class LoginComponent {
   readonly store = inject(LumaStoreService);
-  readonly visible = signal(false);
-  readonly busy = signal(false);
-  readonly error = signal('');
-
-  async enter(input: HTMLInputElement): Promise<void> {
-    if (this.busy()) return;
-    this.busy.set(true);
-    this.error.set('');
-    try {
-      await this.store.login(input.value);
-      input.value = '';
-    } catch (e) {
-      this.error.set((e as Error).message);
-    } finally {
-      this.busy.set(false);
-    }
-  }
 }

@@ -1,34 +1,51 @@
 // Doble en memoria de las tablas de acceso. El SQL real se prueba aparte.
-import { hashPassword } from '../netlify/auth.mjs';
-export const password = 'girasoles en el parque';
-export async function authMock() {
+import { createHash, randomUUID } from 'node:crypto';
+const DAY = 86_400_000;
+const sha256 = (text) => createHash('sha256').update(text).digest('hex');
+export function authMock() {
   const db = {
-    hash: await hashPassword(password),
+    links: new Map(),
     sessions: new Map(),
-    attempts: new Map(),
-    missing: false,
+    /** Equivale al enlace que entrega supabase/luma.sql. */
+    issue(ms = 30 * 60_000) {
+      const link = (randomUUID() + randomUUID()).replaceAll('-', '');
+      db.links.set(sha256(link), Date.now() + ms);
+      return link;
+    },
     /** Devuelve una respuesta si la petición es de acceso, o null. */
     respond(input, opts) {
-      const url = String(input);
-      if (!/\/rest\/v1\/(rpc\/)?luma_(auth|sessions|login)/.test(url)) return null;
-      if (db.missing) return new Response('{}', { status: 404 });
-      const value = decodeURIComponent(url.split('=eq.')[1] ?? '');
-      if (url.includes('/rpc/')) {
-        const { p_client } = JSON.parse(opts.body);
-        db.attempts.set(p_client, (db.attempts.get(p_client) ?? 0) + 1);
-        return Response.json(db.attempts.get(p_client) <= 5);
+      const url = new URL(input);
+      if (!/\/luma_(activate|links|sessions)$/.test(url.pathname)) return null;
+      const body = opts.body && JSON.parse(opts.body);
+      if (url.pathname.endsWith('luma_activate')) {
+        const valid = db.links.get(body.p_link) > Date.now();
+        if (valid) {
+          db.links.delete(body.p_link);
+          db.sessions.set(body.p_session, {
+            id: randomUUID(),
+            device: body.p_device,
+            last_seen: new Date(Date.now()).toISOString(),
+            expires_at: new Date(Date.now() + 180 * DAY).toISOString(),
+          });
+        }
+        return Response.json(valid);
       }
-      if (url.includes('luma_login_attempts')) db.attempts.delete(value);
-      else if (url.includes('luma_auth'))
-        return Response.json(db.hash ? [{ password_hash: db.hash }] : []);
-      else if (opts.method === 'POST') {
-        const row = JSON.parse(opts.body);
-        db.sessions.set(row.token_hash, row);
+      if (url.pathname.endsWith('luma_links')) {
+        if (opts.method === 'DELETE') db.links.clear();
+        else db.links.set(body.token_hash, Date.parse(body.expires_at));
         return new Response(null, { status: 201 });
-      } else if (opts.method === 'DELETE') {
-        if (url.includes('not.is.null')) db.sessions.clear();
-        else db.sessions.delete(value);
-      } else return Response.json(db.sessions.has(value) ? [db.sessions.get(value)] : []);
+      }
+      const [column, rule] =
+        [...url.searchParams].find(([k]) => k === 'id' || k === 'token_hash') ?? [];
+      const [operator, value] = (rule ?? '').split('.');
+      const rows = [...db.sessions].filter(([hash, row]) => {
+        if (!column) return true;
+        return (column === 'id' ? row.id : hash) === value ? operator === 'eq' : operator === 'neq';
+      });
+      if (!opts.method) return Response.json(rows.map(([, row]) => row));
+      for (const [hash, row] of rows)
+        if (opts.method === 'DELETE') db.sessions.delete(hash);
+        else Object.assign(row, body);
       return new Response(null, { status: 204 });
     },
   };

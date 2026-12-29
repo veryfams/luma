@@ -6,16 +6,25 @@ Estado local · Sin publicación ni migración externa. Un creador, varias invit
 
 Angular 21.2, componentes standalone, Signals, SCSS y rutas diferidas. SPA sin SSR. El proyecto previo guardaba el estado v1 en localStorage y contenía un esquema de Supabase sin adaptador remoto. No encontré servidor Express, Firebase, SQLite, autenticación remota, Storage operativo en ese momento, IA ni modelos de ML.
 
-La función netlify/functions/luma.mjs usa Node 22 y fetch. El panel usa una sola contraseña, comprobada en el servidor contra un hash scrypt guardado en Supabase. La sesión dura 30 días en una cookie HttpOnly, Secure y SameSite=Strict, y se puede revocar. El secreto de base de datos permanece en el servidor. No se usa Supabase Auth, ni se crean cuentas. El invitado solo puede abrir o responder al plan de su token aleatorio activo. Quien reciba el enlace podrá usarlo. Revócalo o regenera el token si se divulga. Evita compartir registros y respaldos. Las etiquetas sociales son genéricas y la política de referencia evita transmitir la ruta a proveedores externos.
+La función netlify/functions/luma.mjs usa Node 22 y fetch. El panel se abre en dispositivos autorizados con un enlace privado de un solo uso. No hay contraseña. La sesión viaja en una cookie HttpOnly, Secure y SameSite=Strict, el servidor la comprueba en cada operación y se puede revocar. En Supabase solo se guardan huellas SHA-256 de enlaces y sesiones. El secreto de base de datos permanece en el servidor. No se usa Supabase Auth, ni se crean cuentas. El invitado solo puede abrir o responder al plan de su token aleatorio activo. Quien reciba el enlace podrá usarlo. Revócalo o regenera el token si se divulga. Evita compartir registros y respaldos. Las etiquetas sociales son genéricas y la política de referencia evita transmitir la ruta a proveedores externos.
 
 La tabla luma_state mantiene una instantánea JSONB con revisión para evitar escrituras perdidas. Las fotos propias viven en el bucket privado luma-photos de Supabase Storage y el JSON solo guarda su referencia y metadatos. El tope de 3 500 000 bytes del documento mide textos y referencias, no fotografías. Por cada operación se lee o actualiza el conjunto, lo que consume transferencia. Límite de 100 respuestas por invitación. Para crecer mucho más, pasar los planes a filas individuales. Ante conflicto o fallo, el aviso superior prevalece sobre los avisos de acción local. Exporta el trabajo, recarga y concilia cambios antes de guardar. No importes un respaldo antiguo encima de respuestas recientes.
 
 ## Acceso al panel
 
-1. Ejecuta npm run password en una terminal. Pide la contraseña sin mostrarla y copia un SQL con su hash. Ese SQL incluye cloud.sql, storage.sql y auth.sql, y se puede repetir sin perder datos.
-2. Pégalo en el SQL Editor de Supabase y ejecútalo. Supabase puede avisar de una operación destructiva: solo borra sesiones y contadores de intentos.
+1. Pega supabase/luma.sql en el SQL Editor de Supabase y pulsa Run. Prepara todo y devuelve un enlace de activación. Se puede repetir sin perder datos. Supabase avisa de una operación destructiva: solo retira la contraseña y los enlaces anteriores.
+2. Abre el enlace en tu dispositivo antes de 30 minutos y pulsa Autorizar este dispositivo. Desde entonces /panel se abre directamente.
 
-Para cambiar u olvidar la contraseña se repiten los dos pasos, y todas las sesiones se cierran. En Configuración puedes cerrar la sesión de este dispositivo o de todos. Tras 5 intentos fallidos desde una conexión, o 60 en total, el acceso espera 15 minutos. Las sesiones abiertas y los invitados no se ven afectados. LUMA_OWNER_TOKEN y la antigua clave local ya no se usan.
+- Otro dispositivo: Configuración, Autorizar otro dispositivo. El enlace dura 15 minutos y sirve una vez.
+- Revocar: en la misma sección, uno a uno o todos los demás. Revocar los demás anula también los enlaces pendientes.
+- La autorización se renueva con el uso y caduca tras 180 días sin abrir el panel.
+- Si pierdes todos los dispositivos, repite el paso 1.
+- El enlace de activación va después de #, así que no llega a los registros de Netlify. No lo compartas: quien lo abra primero obtiene el acceso. LUMA_OWNER_TOKEN ya no se usa y se puede borrar de Netlify.
+- Si cambia el dominio del sitio, actualízalo en la última consulta de supabase/luma.sql.
+
+## Si el panel no conecta
+
+La pantalla indica la causa (clave rechazada, permisos, tablas, dirección o proyecto sin conexión) y los registros de la función en Netlify guardan el mismo motivo, sin claves. Las variables nuevas solo se aplican en un despliegue posterior. En Deploys, comprueba que Published señale el despliegue más reciente: publicar a mano uno anterior deja el sitio en esa versión.
 
 ## Fotografías privadas
 
@@ -36,19 +45,19 @@ Para cambiar u olvidar la contraseña se repiten los dos pasos, y todas las sesi
 
 ## Preparar servicios y publicar cuando se autorice
 
-1. Crea un proyecto Supabase dedicado. Configura el acceso como se explica en Acceso al panel. Ese SQL también respalda el documento en luma_state_backup y crea el bucket privado, que debe figurar como privado en Storage. Para volver atrás existe supabase/storage-rollback.sql. Lee su cabecera antes de usarlo. Verifica la Data API para public, RLS activa y ausencia de acceso de anon y authenticated. La función requiere permisos para leer, insertar y actualizar con service_role. No es necesario ejecutar el esquema anterior supabase/schema.sql. No importa filas anteriores de ese esquema.
+1. Crea un proyecto Supabase dedicado. Ejecuta supabase/luma.sql como se explica en Acceso al panel. Ese SQL también respalda el documento en luma_state_backup y crea el bucket privado, que debe figurar como privado en Storage. Para volver atrás existe supabase/storage-rollback.sql. Lee su cabecera antes de usarlo. Verifica la Data API para public, RLS activa y ausencia de acceso de anon y authenticated. La función requiere permisos para leer, insertar y actualizar con service_role. No es necesario ejecutar el esquema anterior supabase/schema.sql. No importa filas anteriores de ese esquema.
 2. En Netlify configura las siguientes variables en el entorno de ejecución de Functions, solo para producción. Si tu plan no permite restringir ámbitos, evita compilaciones de ramas no confiables. No incluyas secretos en Git, Angular ni netlify.toml.
 
 | Variable | Valor |
 |---|---|
-| SUPABASE_URL | URL HTTPS del proyecto sin barra final |
-| SUPABASE_SECRET_KEY | Clave secreta moderna sb_secret_ de un proyecto dedicado. Nunca una clave pública |
+| SUPABASE_URL | URL HTTPS del proyecto, https://….supabase.co |
+| SUPABASE_SECRET_KEY | Clave secreta sb_secret_ de un proyecto dedicado. También admite la antigua service_role. Nunca una clave pública |
 | TMDB_READ_TOKEN | API Read Access Token, sin el prefijo Bearer. Opcional para planes manuales |
 | PLACE_SEARCH_URL | Opcional. Endpoint HTTPS propio de búsqueda compatible con Nominatim jsonv2, con autocompletado permitido. Déjalo vacío por defecto |
 
 3. Esta carpeta carecía de .git. Cuando decidas publicar, usa un repositorio privado revisado y excluye .env, respaldos, referencias personales, .sdd y archivos locales. Importa el repositorio en Netlify desde la raíz con netlify.toml. También puedes usar Netlify CLI desde la raíz, enlazar el sitio con netlify link y ejecutar netlify deploy --build --prod cuando hayas autorizado publicar.
 4. Comprueba que el comando sea npm run build && node netlify/activate.mjs && node tools/audit.mjs, publicación dist/luma/browser y funciones netlify/functions. El segundo paso activa el modo remoto sin incrustar claves. El tercero detiene el despliegue si aparece un secreto o un archivo ajeno a la aplicación. Subir solo la carpeta estática dejaría el servidor ausente. Las reescrituras 200 se limitan a /panel, /panel/* e /i/:token. No añadir una regla global sobre /.netlify/functions/luma.
-5. Abre el dominio HTTPS de Netlify o el dominio personalizado con TLS activo. En /panel entra con tu contraseña. El primer acceso inicializa los ejemplos. Si procede, importa el respaldo antes de crear planes nuevos. Verifica que no figure Demo local y espera a que termine la sincronización.
+5. Abre el dominio HTTPS de Netlify o el dominio personalizado con TLS activo. Abre el enlace de activación y autoriza el dispositivo. El primer acceso inicializa los ejemplos. Si procede, importa el respaldo antes de crear planes nuevos. Verifica que no figure Demo local y espera a que termine la sincronización.
 6. Crea un plan de cine, busca Avengers Doom, confirma título original y estreno, elige imágenes permitidas y revisa el diseño. Completa fecha, hora, cine, dirección y mensaje. Guarda y confirma el enlace desde Invitaciones. En otro teléfono prueba la URL directa y la recarga, responde y vuelve a entrar al panel para verificar Inicio y Calendario. Comprueba que un token cambiado, vencido, pausado o revocado no abre el plan. Comprueba la tarjeta genérica antes de enviar por WhatsApp.
 
 ## Proveedores, costos y pruebas pendientes

@@ -24,7 +24,7 @@ Abre `http://localhost:4200`.
 | **Demo local (actual)** | Solo en este navegador (`localStorage`) | Local en el equipo |
 | **Supabase (build Netlify)** | Entre teléfonos distintos por internet | PostgreSQL + fotos en Storage privado + función privada |
 
-> **Importante:** no uses `localhost` ni el modo demo local para enviar una invitación real por WhatsApp a otro teléfono. Para eso necesitas desplegar la app en HTTPS (por ejemplo Netlify, Vercel o Cloudflare Pages) y configurar el servidor con npm run password, como explica la [guía de Netlify](DEPLOYMENT-NETLIFY.md).
+> **Importante:** no uses `localhost` ni el modo demo local para enviar una invitación real por WhatsApp a otro teléfono. Para eso necesitas desplegar la app en HTTPS (por ejemplo Netlify, Vercel o Cloudflare Pages) y ejecutar supabase/luma.sql, como explica la [guía de Netlify](DEPLOYMENT-NETLIFY.md).
 
 ## Referencias visuales
 
@@ -34,7 +34,7 @@ Las carpetas de `referencias/` (`cine/`, `parques/`, `girasoles/`, `inspiracion/
 
 Para probar el catálogo con datos reales configura TMDB_READ_TOKEN en .env y ejecuta npm run studio con Node 22. Abre http://127.0.0.1:4210/panel/crear. Los enlaces siguen siendo locales. Sin credenciales, prueba Fotos → Generar experiencia.
 
-La [guía de Netlify](DEPLOYMENT-NETLIFY.md) documenta la función privada y supabase/cloud.sql. El SQL anterior se conserva como referencia.
+La [guía de Netlify](DEPLOYMENT-NETLIFY.md) documenta la función privada y supabase/luma.sql. El SQL anterior se conserva como referencia.
 
 ## Checklist antes de compartir una invitación real
 

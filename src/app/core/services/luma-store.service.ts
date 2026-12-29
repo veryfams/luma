@@ -100,57 +100,59 @@ export class LumaStoreService {
   readonly pending=signal(0)
   private revision=0
   private queue=Promise.resolve()
-  /** CHECKING mientras se comprueba la cookie. LOGIN pide la contraseña. */
-  readonly access=signal<'CHECKING'|'LOGIN'|'OFFLINE'|'OPEN'>(cloud?'CHECKING':'OPEN')
+  /** CHECKING mientras se comprueba la cookie. LOCKED: dispositivo sin autorizar. */
+  readonly access=signal<'CHECKING'|'LOCKED'|'OFFLINE'|'OPEN'>(cloud?'CHECKING':'OPEN')
   readonly accessError=signal('')
-  /** La sesión caducó con el panel abierto: los cambios siguen en memoria. */
+  /** Enlace de un solo uso recibido en la dirección. Solo vive en memoria. */
+  readonly activationLink=signal('')
+  /** La sesión se revocó con el panel abierto: los cambios siguen en memoria. */
   readonly expired=signal(false)
+  /** Retira el enlace de la barra de direcciones para que no quede a la vista. */
+  takeActivationLink(){
+    const link=/^#activar=([\w-]{43,64})$/.exec(location.hash)?.[1]
+    if(!link)return
+    this.activationLink.set(link)
+    this.accessError.set('')
+    history.replaceState(history.state,'',location.pathname)
+  }
   async resume(){
     this.access.set('CHECKING')
-    try{await this.load()}
-    catch(e){
-      if(e instanceof ApiError&&e.status===401){this.access.set('LOGIN');return}
-      this.accessError.set(this.explain(e))
-      this.access.set('OFFLINE')
+    this.accessError.set('')
+    try{
+      if(this.expired()){
+        // Reanuda sin sustituir lo que estaba editando.
+        await api({action:'devices'})
+        this.expired.set(false)
+        this._lastSaveError.set(null)
+        this.access.set('OPEN')
+        this.persist(this._snapshot())
+      }else await this.load()
+      this.activationLink.set('')
+    }catch(e){
+      const locked=e instanceof ApiError&&e.status===401
+      if(!locked)this.accessError.set((e as Error).message||'No se pudo abrir el panel.')
+      this.access.set(locked?'LOCKED':'OFFLINE')
     }
   }
-  async login(password:string){
-    try{
-      await api({action:'login',password})
-    }catch(e){throw Error(this.explain(e))}
-    if(!this.expired()){
-      await this.load().catch(e=>{
-        throw Error(e instanceof ApiError&&e.status===401?'El navegador no guardó la sesión. Permite las cookies de este sitio.':this.explain(e))
-      })
+  async activate(){
+    const link=this.activationLink()
+    this.access.set('CHECKING')
+    this.accessError.set('')
+    try{await api({action:'activate',link})}
+    catch(e){
+      if(e instanceof ApiError&&e.status===410)this.activationLink.set('')
+      this.accessError.set((e as Error).message)
+      this.access.set('LOCKED')
       return
     }
-    // Reanuda sin sustituir lo que estaba editando.
-    this.expired.set(false)
-    this._lastSaveError.set(null)
-    this.access.set('OPEN')
-    this.persist(this._snapshot())
-  }
-  async logout(everywhere=false){
-    await this.queue
-    if(this.lastSaveError()&&!confirm('Hay cambios sin guardar. ¿Cerrar sesión de todos modos?'))return
-    try{await api({action:'logout',everywhere});location.replace('/')}
-    catch(e){this.showToast('No se cerró la sesión. '+this.explain(e),'error')}
+    this.activationLink.set('')
+    await this.resume()
+    if(this.access()==='LOCKED')this.accessError.set('El navegador no guardó la autorización. Permite las cookies de este sitio y usa un enlace nuevo.')
   }
   sessionLost(e:unknown){
     if(!this.authorized()||!(e instanceof ApiError)||e.status!==401)return
     this.expired.set(true)
-    this.access.set('LOGIN')
-  }
-  private explain(e:unknown){
-    const messages:Record<number,string>={
-      400:'Escribe tu contraseña.',
-      401:'Contraseña incorrecta.',
-      403:'Abre el panel directamente desde la dirección de LUMA.',
-      429:'Demasiados intentos. Espera 15 minutos y vuelve a probar.',
-      502:'No se pudo conectar con la base de datos. Inténtalo en un momento. Si continúa, revisa las variables de Supabase en Netlify.',
-      503:'El acceso aún no está configurado. Ejecuta npm run password y aplica el SQL en Supabase.',
-    }
-    return e instanceof ApiError?messages[e.status]||e.message:'No se pudo abrir el panel.'
+    this.access.set('LOCKED')
   }
   private async load(){
     const data=await api<{revision:number,snapshot?:LumaStoreSnapshot}>({action:'load'})

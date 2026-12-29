@@ -9,7 +9,7 @@ const RULES = {
   'token JWT': /eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}/,
   'clave privada': /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   'token de GitHub o Netlify': /\b(gh[pousr]_\w{30,}|github_pat_\w{30,}|nfp_\w{30,})/,
-  'hash de contraseña': /scrypt:\d+:\d+:\d+:[0-9a-f]{32}/,
+  'enlace de activación': /#activar=[\w-]{43}/,
   'variable privada con valor': new RegExp(
     '\\b(' + SECRETS.join('|') + ')\\b["\']?[ \\t]*[=:][ \\t]*["\']?[\\w-]{20,}',
   ),

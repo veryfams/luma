@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import handler from '../netlify/functions/luma.mjs';
 import { catalog } from '../netlify/catalog.mjs';
-import { authMock, password } from './auth-mock.mjs';
+import { authMock } from './auth-mock.mjs';
 const token = 'g'.repeat(24);
-const auth = await authMock();
+const auth = authMock();
 process.env.SUPABASE_URL = 'https://test.invalid';
 process.env.SUPABASE_SECRET_KEY = 'test';
 delete process.env.TMDB_READ_TOKEN;
@@ -18,7 +18,7 @@ function call(data, cookie = '') {
   );
 }
 async function login() {
-  const response = await call({ action: 'login', password });
+  const response = await call({ action: 'activate', link: auth.issue() });
   return response.headers.get('set-cookie').split(';')[0];
 }
 test('no entrega el panel y distingue TMDB sin configurar', async (t) => {

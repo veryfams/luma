@@ -35,11 +35,6 @@ import { SunflowerMarkComponent } from '../../shared/components/sunflower-mark.c
               <span class="mode-dot"></span>
               <span>{{ store.persistenceMode() === 'SUPABASE_CONFIGURED' ? 'Supabase config.' : 'Demo local' }}</span>
             </div>
-            @if (store.cloud) {
-              <button type="button" class="luma-btn luma-btn--ghost luma-btn--sm" (click)="store.logout()">
-                Cerrar sesión
-              </button>
-            }
           </div>
         </aside>
 
@@ -65,7 +60,7 @@ import { SunflowerMarkComponent } from '../../shared/components/sunflower-mark.c
             </div>
           }
 
-          @if(store.cloud){<div class="demo-banner">Supabase · Recarga para ver respuestas recientes. <button type="button" (click)="store.logout()">Cerrar sesión</button></div>}
+          @if(store.cloud){<div class="demo-banner">Supabase · Recarga para ver respuestas recientes.</div>}
           <div class="panel-content">
             <router-outlet />
           </div>
