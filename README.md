@@ -24,7 +24,7 @@ Abre `http://localhost:4200`.
 | **Demo local (actual)** | Solo en este navegador (`localStorage`) | Local en el equipo |
 | **Supabase (build Netlify)** | Entre teléfonos distintos por internet | PostgreSQL + fotos en Storage privado + función privada |
 
-> **Importante:** no uses `localhost` ni el modo demo local para enviar una invitación real por WhatsApp a otro teléfono. Para eso necesitas desplegar la app en HTTPS (por ejemplo Netlify, Vercel o Cloudflare Pages) y ejecutar supabase/luma.sql, como explica la [guía de Netlify](DEPLOYMENT-NETLIFY.md).
+> **Importante:** no uses `localhost` ni el modo demo local para enviar una invitación real por WhatsApp a otro teléfono. Para eso necesitas desplegar la app en HTTPS (por ejemplo Netlify, Vercel o Cloudflare Pages) y ejecutar npm run activar, como explica la [guía de Netlify](DEPLOYMENT-NETLIFY.md).
 
 ## Referencias visuales
 

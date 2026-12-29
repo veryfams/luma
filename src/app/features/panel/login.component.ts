@@ -17,9 +17,8 @@ import { SunflowerMarkComponent } from '../../shared/components/sunflower-mark.c
             <p class="lock-err" role="alert">{{ store.accessError() }}</p>
           }
           @if (store.activationLink()) {
-            <p>Autoriza este dispositivo una vez. Después entrarás directamente al panel.</p>
             <button type="button" class="luma-btn luma-btn--primary" (click)="store.activate()">
-              Autorizar este dispositivo
+              Reintentar
             </button>
           } @else {
             @if (store.access() === 'LOCKED') {
@@ -27,9 +26,10 @@ import { SunflowerMarkComponent } from '../../shared/components/sunflower-mark.c
                 {{
                   store.expired()
                     ? 'Este dispositivo ya no está autorizado. Tus cambios siguen aquí: abre un enlace de activación en otra pestaña y vuelve.'
-                    : 'Este dispositivo no está autorizado. Abre aquí un enlace de activación, creado en Configuración desde otro dispositivo.'
+                    : 'Este dispositivo no está autorizado. Si ya usas LUMA en otro, abre allí Configuración y elige Autorizar otro dispositivo.'
                 }}
               </p>
+              <p>¿Es el primero o perdiste el acceso? En la carpeta de LUMA de tu computadora ejecuta <code>npm run activar</code></p>
             }
             <button type="button" class="luma-btn luma-btn--primary" (click)="store.resume()">
               Comprobar de nuevo

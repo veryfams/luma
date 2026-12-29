@@ -136,7 +136,6 @@ const { chromium } = require('playwright-core'),
     const p = await page();
     async function login(p, path) {
       await p.goto(base + '/panel#activar=' + auth.issue());
-      await p.getByRole('button', { name: 'Autorizar este dispositivo' }).click();
       await p.locator('app-panel-shell').waitFor();
       assert.equal(p.url(), base + '/panel');
       if (path !== '/panel') await p.goto(base + path);
@@ -146,11 +145,8 @@ const { chromium } = require('playwright-core'),
     assert.equal(await p.locator('input').count(), 0);
     // Un enlace usado, pegado en la misma pestaña, no autoriza.
     await p.goto(base + '/panel#activar=' + 'x'.repeat(43));
-    await p.getByRole('button', { name: 'Autorizar este dispositivo' }).click();
     await p.getByText('El enlace ya se usó o venció.', { exact: false }).waitFor();
     if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
-    if (process.env.SHOT) await p.goto(base + '/panel#activar=' + auth.issue());
-    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + '.link.png' });
     await login(p, '/panel/crear');
     await p.locator('#catalog').fill('Avengers Doom');
     await p.getByText('Elegir', { exact: true }).click();
@@ -217,7 +213,6 @@ const { chromium } = require('playwright-core'),
     assert.ok((await other.evaluate(() => document.documentElement.scrollWidth)) <= 360);
     await p.bringToFront();
     await p.goto(link);
-    await p.getByRole('button', { name: 'Autorizar este dispositivo' }).click();
     await p.locator('app-panel-shell').waitFor();
     assert.equal(auth.sessions.size, 2);
     await other.bringToFront();
@@ -234,6 +229,9 @@ const { chromium } = require('playwright-core'),
     await other.close();
     await p.bringToFront();
     await login(p, '/panel');
+    // Abrir otro enlace en un dispositivo ya autorizado no lo gasta ni duplica la sesión.
+    await login(p, '/panel');
+    assert.deepEqual([auth.sessions.size, auth.links.size > 0], [1, true]);
     await p.getByText('Avengers: Doomsday').first().waitFor();
     console.log('access OK: one-time link, persistence, second device, revocation without loss');
     // Fotos privadas: subida desde el editor y traslado de una invitación anterior con Base64.

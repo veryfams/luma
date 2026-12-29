@@ -130,6 +130,8 @@ export class LumaStoreService {
       this.activationLink.set('')
     }catch(e){
       const locked=e instanceof ApiError&&e.status===401
+      // Un dispositivo ya autorizado entra sin gastar el enlace.
+      if(locked&&this.activationLink())return this.activate()
       if(!locked)this.accessError.set((e as Error).message||'No se pudo abrir el panel.')
       this.access.set(locked?'LOCKED':'OFFLINE')
     }

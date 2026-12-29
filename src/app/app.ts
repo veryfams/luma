@@ -85,8 +85,12 @@ export class App {
     router.events.subscribe(e=>{
       if(!(e instanceof NavigationEnd)||!e.urlAfterRedirects.includes('#activar='))return
       this.store.takeActivationLink()
+      if(this.store.access()!=='OPEN')this.store.resume()
       router.navigateByUrl(e.urlAfterRedirects.split('#')[0],{replaceUrl:true})
     })
-    this.store.resume()
+    // Una carga anticipada del navegador no debe gastar el enlace.
+    if((document as {prerendering?:boolean}).prerendering)
+      document.addEventListener('prerenderingchange',()=>this.store.resume(),{once:true})
+    else this.store.resume()
   }
 }

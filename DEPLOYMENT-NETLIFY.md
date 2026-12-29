@@ -12,13 +12,12 @@ La tabla luma_state mantiene una instantánea JSONB con revisión para evitar es
 
 ## Acceso al panel
 
-1. Pega supabase/luma.sql en el SQL Editor de Supabase y pulsa Run. Prepara todo y devuelve un enlace de activación. Se puede repetir sin perder datos. Supabase avisa de una operación destructiva: solo retira la contraseña y los enlaces anteriores.
-2. Abre el enlace en tu dispositivo antes de 30 minutos y pulsa Autorizar este dispositivo. Desde entonces /panel se abre directamente.
+Ejecuta npm run activar en esta carpeta. Comprueba la conexión real entre Netlify y Supabase, copia el SQL y abre el SQL Editor. Pega, pulsa Run y vuelve a la terminal: abre el panel en la computadora o copia el enlace para el celular. El enlace sirve una vez y vence en 30 minutos. Desde entonces /panel se abre directamente. No pide contraseñas ni claves: basta tu acceso a Supabase. Se puede repetir sin perder datos.
 
 - Otro dispositivo: Configuración, Autorizar otro dispositivo. El enlace dura 15 minutos y sirve una vez.
 - Revocar: en la misma sección, uno a uno o todos los demás. Revocar los demás anula también los enlaces pendientes.
 - La autorización se renueva con el uso y caduca tras 180 días sin abrir el panel.
-- Si pierdes todos los dispositivos, repite el paso 1.
+- Si pierdes todos los dispositivos, ejecuta de nuevo npm run activar y después usa Revocar los demás. Sin tu computadora, pega supabase/luma.sql en el SQL Editor: el resultado es un enlace.
 - El enlace de activación va después de #, así que no llega a los registros de Netlify. No lo compartas: quien lo abra primero obtiene el acceso. LUMA_OWNER_TOKEN ya no se usa y se puede borrar de Netlify.
 - Si cambia el dominio del sitio, actualízalo en la última consulta de supabase/luma.sql.
 
@@ -57,7 +56,7 @@ La pantalla indica la causa (clave rechazada, permisos, tablas, dirección o pro
 
 3. Esta carpeta carecía de .git. Cuando decidas publicar, usa un repositorio privado revisado y excluye .env, respaldos, referencias personales, .sdd y archivos locales. Importa el repositorio en Netlify desde la raíz con netlify.toml. También puedes usar Netlify CLI desde la raíz, enlazar el sitio con netlify link y ejecutar netlify deploy --build --prod cuando hayas autorizado publicar.
 4. Comprueba que el comando sea npm run build && node netlify/activate.mjs && node tools/audit.mjs, publicación dist/luma/browser y funciones netlify/functions. El segundo paso activa el modo remoto sin incrustar claves. El tercero detiene el despliegue si aparece un secreto o un archivo ajeno a la aplicación. Subir solo la carpeta estática dejaría el servidor ausente. Las reescrituras 200 se limitan a /panel, /panel/* e /i/:token. No añadir una regla global sobre /.netlify/functions/luma.
-5. Abre el dominio HTTPS de Netlify o el dominio personalizado con TLS activo. Abre el enlace de activación y autoriza el dispositivo. El primer acceso inicializa los ejemplos. Si procede, importa el respaldo antes de crear planes nuevos. Verifica que no figure Demo local y espera a que termine la sincronización.
+5. Abre el dominio HTTPS de Netlify o el dominio personalizado con TLS activo. Ejecuta npm run activar para autorizar tu primer dispositivo. El primer acceso inicializa los ejemplos. Si procede, importa el respaldo antes de crear planes nuevos. Verifica que no figure Demo local y espera a que termine la sincronización.
 6. Crea un plan de cine, busca Avengers Doom, confirma título original y estreno, elige imágenes permitidas y revisa el diseño. Completa fecha, hora, cine, dirección y mensaje. Guarda y confirma el enlace desde Invitaciones. En otro teléfono prueba la URL directa y la recarga, responde y vuelve a entrar al panel para verificar Inicio y Calendario. Comprueba que un token cambiado, vencido, pausado o revocado no abre el plan. Comprueba la tarjeta genérica antes de enviar por WhatsApp.
 
 ## Proveedores, costos y pruebas pendientes
