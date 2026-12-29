@@ -1,5 +1,5 @@
 [build]
-  command = "npm run build && node netlify/activate.mjs && node tools/audit.mjs"
+  command = "npm run build && node tools/audit.mjs"
   publish = "dist/luma/browser"
   functions = "netlify/functions"
 [build.environment]

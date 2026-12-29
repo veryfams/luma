@@ -1,4 +1,7 @@
 import {ApiError,api,cloud} from './cloud';
+import {decodeInvitation,encodeInvitation} from './portable';
+import { buildWhatsAppUrl } from '../utils/date-tz';
+import { RESPONSE_LABELS } from '../utils/status-meta';
 import {applyMoved,embedPhotos,isEmbedded,mediaOf,moveEmbedded} from './photos';
 import { Injectable, computed, signal } from '@angular/core';
 import {
@@ -55,7 +58,7 @@ export class LumaStoreService {
     return cloud?'SUPABASE_CONFIGURED':this.adapter.mode;
   });
   readonly crossDeviceReady = computed(() => cloud && this.authorized() && !this.pending() && !this.lastSaveError());
-  readonly persistenceBanner = computed(() =>cloud ? 'Supabase · Recarga para consultar nuevas respuestas.' : 'Demo local · Solo en este navegador.');
+  readonly persistenceBanner = computed(() =>cloud ? 'Supabase · Recarga para consultar nuevas respuestas.' : 'Tus planes se guardan en este navegador.');
 
   readonly sortedInvitations = computed(() =>
     [...this.invitations()].sort((a, b) => a.eventDate.localeCompare(b.eventDate))
@@ -92,7 +95,7 @@ export class LumaStoreService {
   });
 
   constructor() {
-    if(!cloud)this.hydrate();
+    if(!cloud){this.hydrate();void this.prepareLinks()}
     else this._snapshot.set({...createInitialSnapshot(),invitations:[]})
   }
   readonly cloud=cloud
@@ -221,6 +224,7 @@ export class LumaStoreService {
     }
     this._lastSaveError.set(null);
     this._snapshot.set(next);
+    void this.prepareLinks();
     return { ok: true };
   }
 
@@ -253,9 +257,47 @@ export class LumaStoreService {
     return { state: 'VALID', invitation: inv };
   }
 
+  /** Sin nube, el enlace lleva la invitación dentro y funciona en cualquier teléfono. */
   buildShareUrl(token: string): string {
-    const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    return `${origin}/i/${token}`;
+    const inv = this.invitations().find((i) => i.link.token === token);
+    const code = cloud ? '' : inv && this.links().get(inv);
+    return code === undefined ? '' : `${location.origin}/i/${token}${code && '#' + code}`;
+  }
+  canShare(id: string): boolean {
+    const inv = this.getInvitationById(id);
+    if (!inv?.link.active || inv.link.revokedAt) return false;
+    return cloud ? this.crossDeviceReady() : this.links().has(inv);
+  }
+  private readonly links = signal(new Map<Invitation, string>());
+  private async prepareLinks(): Promise<void> {
+    if (typeof CompressionStream === 'undefined') return;
+    const known = this.links();
+    const list = this.invitations();
+    const entries = await Promise.all(
+      list.map(async (inv) => [inv, known.get(inv) ?? (await encodeInvitation(inv).catch(() => ''))] as const),
+    );
+    // Si hubo otro cambio mientras tanto, esa llamada publicará los enlaces vigentes.
+    if (list === this.invitations()) this.links.set(new Map(entries.filter(([, code]) => code)));
+  }
+  /** Invitación recibida dentro de un enlace. */
+  readonly received = signal<Invitation | null>(null);
+  async openPortable(code: string, token: string): Promise<Invitation> {
+    this.received.set(null);
+    const inv = await decodeInvitation(code, token);
+    this.received.set(inv);
+    return inv;
+  }
+  private replyByWhatsApp(inv: Invitation, r: { choice: ResponseChoice; proposedTime?: string; proposedDate?: string; comment?: string }): void {
+    const text = [
+      `Mi respuesta a "${inv.title}": ${RESPONSE_LABELS[r.choice]}`,
+      r.proposedTime && 'Hora que propongo: ' + r.proposedTime,
+      r.proposedDate && 'Día que propongo: ' + r.proposedDate.split('-').reverse().join('/'),
+      r.comment?.trim(),
+    ];
+    const url = buildWhatsAppUrl(text.filter(Boolean).join('\n'));
+    const tab = window.open(url, '_blank');
+    if (tab) tab.opener = null;
+    else location.href = url;
   }
 
   // --- Invitation CRUD ---
@@ -437,6 +479,11 @@ export class LumaStoreService {
     if(cloud){
       try{return await api<{ok:boolean}>({action:'respond',...payload})}
       catch{return {ok:false,error:'No se guardó. Verifica tu conexión y el enlace e inténtalo de nuevo.'}}
+    }
+    const received = this.received();
+    if (received?.id === payload.invitationId) {
+      this.replyByWhatsApp(received, payload);
+      return { ok: true };
     }
     const lookup = this.getInvitationByToken(payload.token);
     if (lookup.state !== 'VALID' || !lookup.invitation || lookup.invitation.id !== payload.invitationId) {

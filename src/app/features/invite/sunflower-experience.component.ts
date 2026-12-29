@@ -203,13 +203,16 @@ import { LumaStoreService } from '../../core/services/luma-store.service';
                 [disabled]="!choice() || submitting()"
                 (click)="submit()"
               >
-                {{ submitting() ? 'Guardando...' : 'Responder' }}
+                {{ submitting() ? 'Guardando...' : store.received() ? 'Responder por WhatsApp' : 'Responder' }}
               </button>
             </div>
           } @else {
             <div class="sf-card sf-card--done">
               <app-sunflower-mark [size]="96" [bloom]="true" />
-              <h2>{{ choice() === 'ACCEPT' ? 'Plan confirmado.' : 'Respuesta guardada.' }}</h2>
+              <h2>{{ choice() === 'ACCEPT' ? 'Plan confirmado.' : store.received() ? 'Gracias por avisar.' : 'Respuesta guardada.' }}</h2>
+              @if (store.received()) {
+                <p><strong>Envía el mensaje que se abrió en WhatsApp para avisar a {{ invitation.organizerName || 'quien te invitó' }}.</strong></p>
+              }
               <p>{{ choice() === 'ACCEPT' ? confirmSub() : 'Gracias por responder.' }}</p>
               @if (choice() === 'ACCEPT') {
                 <div class="sf-done-actions">
@@ -489,7 +492,7 @@ export class SunflowerExperienceComponent {
   comment = '';
   private idempotencyKey = generateId('idem');
 
-  constructor(private readonly store: LumaStoreService) {}
+  constructor(readonly store: LumaStoreService) {}
 
   primaryPhoto() {
     const list = (this.invitation.media ?? []).filter((m) => m.dataUrl).sort((a, b) => a.order - b.order);

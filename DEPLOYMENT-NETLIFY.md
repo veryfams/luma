@@ -1,5 +1,7 @@
 # LUMA en Netlify
 
+> **Modo actual: sin Supabase.** El sitio funciona sin claves ni activación, como explica el README. Solo la búsqueda de películas usa una variable opcional, TMDB_READ_TOKEN. Lo que sigue sobre acceso, Supabase y fotografías privadas describe el modo con nube, desactivado. Para volver a él, añade `node netlify/activate.mjs` después de `npm run build` en netlify.toml.
+
 Estado local · Sin publicación ni migración externa. Un creador, varias invitaciones y acceso por enlace privado.
 
 ## Arquitectura y límites
@@ -55,7 +57,7 @@ La pantalla indica la causa (clave rechazada, permisos, tablas, dirección o pro
 | PLACE_SEARCH_URL | Opcional. Endpoint HTTPS propio de búsqueda compatible con Nominatim jsonv2, con autocompletado permitido. Déjalo vacío por defecto |
 
 3. Esta carpeta carecía de .git. Cuando decidas publicar, usa un repositorio privado revisado y excluye .env, respaldos, referencias personales, .sdd y archivos locales. Importa el repositorio en Netlify desde la raíz con netlify.toml. También puedes usar Netlify CLI desde la raíz, enlazar el sitio con netlify link y ejecutar netlify deploy --build --prod cuando hayas autorizado publicar.
-4. Comprueba que el comando sea npm run build && node netlify/activate.mjs && node tools/audit.mjs, publicación dist/luma/browser y funciones netlify/functions. El segundo paso activa el modo remoto sin incrustar claves. El tercero detiene el despliegue si aparece un secreto o un archivo ajeno a la aplicación. Subir solo la carpeta estática dejaría el servidor ausente. Las reescrituras 200 se limitan a /panel, /panel/* e /i/:token. No añadir una regla global sobre /.netlify/functions/luma.
+4. Para el modo con nube, el comando es npm run build && node netlify/activate.mjs && node tools/audit.mjs, publicación dist/luma/browser y funciones netlify/functions. El segundo paso activa el modo remoto sin incrustar claves. El tercero detiene el despliegue si aparece un secreto o un archivo ajeno a la aplicación. Subir solo la carpeta estática dejaría el servidor ausente. Las reescrituras 200 se limitan a /panel, /panel/* e /i/:token. No añadir una regla global sobre /.netlify/functions/luma.
 5. Abre el dominio HTTPS de Netlify o el dominio personalizado con TLS activo. Ejecuta npm run activar para autorizar tu primer dispositivo. El primer acceso inicializa los ejemplos. Si procede, importa el respaldo antes de crear planes nuevos. Verifica que no figure Demo local y espera a que termine la sincronización.
 6. Crea un plan de cine, busca Avengers Doom, confirma título original y estreno, elige imágenes permitidas y revisa el diseño. Completa fecha, hora, cine, dirección y mensaje. Guarda y confirma el enlace desde Invitaciones. En otro teléfono prueba la URL directa y la recarga, responde y vuelve a entrar al panel para verificar Inicio y Calendario. Comprueba que un token cambiado, vencido, pausado o revocado no abre el plan. Comprueba la tarjeta genérica antes de enviar por WhatsApp.
 

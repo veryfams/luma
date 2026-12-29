@@ -46,9 +46,11 @@ import { AbstractPosterComponent } from '../../shared/components/abstract-poster
             <div class="inv-body">
               <div class="inv-row-top">
                 <span class="luma-chip" [class]="statusChip(inv.status)">{{ statusLabel(inv.status) }}</span>
+                @if (store.cloud) {
                 <span class="inv-link-state" [class.is-off]="!inv.link.active || !!inv.link.revokedAt">
                   {{ inv.link.revokedAt ? 'Revocado' : inv.link.active ? 'Enlace activo' : 'Pausado' }}
                 </span>
+                }
               </div>
 
               <h2>{{ inv.title }}</h2>
@@ -68,7 +70,7 @@ import { AbstractPosterComponent } from '../../shared/components/abstract-poster
 
               <div class="inv-actions">
                 <a [routerLink]="['/i', inv.link.token]" class="luma-btn luma-btn--sun luma-btn--sm">Abrir ↗</a>
-                @if((!store.cloud||store.crossDeviceReady())&&inv.link.active&&!inv.link.revokedAt){
+                @if (store.canShare(inv.id)) {
                 <button type="button" class="luma-btn luma-btn--soft luma-btn--sm" (click)="copy(inv)">Copiar enlace</button>
                 <a [href]="waUrl(inv)" target="_blank" rel="noopener noreferrer" class="luma-btn luma-btn--turquoise luma-btn--sm">WhatsApp</a>}
                 <a [routerLink]="['/panel/editar', inv.id]" class="luma-btn luma-btn--ghost luma-btn--sm">Editar</a>
@@ -77,6 +79,14 @@ import { AbstractPosterComponent } from '../../shared/components/abstract-poster
               </div>
 
               <div class="inv-security">
+                @if (!store.cloud) {
+                <button type="button" class="sec-link" (click)="store.updateStatus(inv.id, 'CONFIRMED', 'Confirmó por WhatsApp')">
+                  Dijo que sí
+                </button>
+                <button type="button" class="sec-link" (click)="store.updateStatus(inv.id, 'DECLINED', 'Esta vez no puede')">
+                  No puede
+                </button>
+                } @else {
                 <button type="button" class="sec-link" (click)="store.toggleLinkActive(inv.id)">
                   {{ inv.link.active ? 'Pausar enlace' : 'Reactivar enlace' }}
                 </button>
@@ -86,6 +96,7 @@ import { AbstractPosterComponent } from '../../shared/components/abstract-poster
                 <button type="button" class="sec-link sec-link--danger" (click)="store.revokeLink(inv.id)">
                   Revocar
                 </button>
+                }
                 <button type="button" class="sec-link sec-link--danger" (click)="store.deleteInvitation(inv.id)">
                   Eliminar
                 </button>

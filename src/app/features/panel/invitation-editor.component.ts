@@ -379,10 +379,10 @@ import { SunflowerExperienceComponent } from '../invite/sunflower-experience.com
           <section class="luma-surface ed-card">
             <h2>5. Guardar y enlace privado</h2>
             <p class="luma-hint">
-              Guarda tu invitación y comparte el enlace por WhatsApp. Recuerda que en modo demo local el enlace solo funciona en este navegador.
+              Guarda tu invitación y envía el enlace por WhatsApp. Si después cambias algo, vuelve a enviarlo.
             </p>
 
-            @if(isEdit()&&!dirty()&&(!store.cloud||store.crossDeviceReady())){
+            @if (isEdit() && !dirty() && store.canShare(draft().id)) {
             <div class="share-box">
               <code>{{ shareUrl() }}</code>
               <div class="share-btns">
@@ -399,6 +399,9 @@ import { SunflowerExperienceComponent } from '../invite/sunflower-experience.com
             </div>
 
             }@else{<p>Guarda los cambios para activar el enlace.</p>}
+            @if (!store.cloud && hasOwnPhoto()) {
+              <p class="luma-hint">El enlace lleva solo tu foto principal, en tamaño reducido. Las imágenes de películas se ven completas.</p>
+            }
             @if (saveStatus()) {
               <p class="save-msg">{{ saveStatus() }}</p>
             }
@@ -1009,6 +1012,10 @@ export class InvitationEditorComponent implements OnInit {
       return { ...d, media: rest };
     });
     this.touch();
+  }
+
+  hasOwnPhoto(): boolean {
+    return this.draft().media.some((m) => m.dataUrl.startsWith('data:'));
   }
 
   shareUrl(): string {

@@ -73,7 +73,7 @@ import { Invitation } from '../../core/models/luma.models';
               <a [routerLink]="['/panel/editar', next.id]" class="luma-btn luma-btn--ghost-light">
                 Editar detalles
               </a>
-              <a [href]="!store.cloud||store.crossDeviceReady()?waUrl(next):null" target="_blank" rel="noopener noreferrer" class="luma-btn luma-btn--ghost-light">
+              <a [href]="store.canShare(next.id) ? waUrl(next) : null" target="_blank" rel="noopener noreferrer" class="luma-btn luma-btn--ghost-light">
                 WhatsApp
               </a>
             </div>

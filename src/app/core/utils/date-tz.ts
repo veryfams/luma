@@ -251,5 +251,8 @@ export function buildGoogleCalendarUrl(inv: Invitation): string {
  */
 export function buildWhatsAppShareUrl(shareUrl: string, customMessage?: string): string {
   const message = customMessage || `Hey, te preparé una pequeña sorpresa. Abre este enlace cuando tengas un minuto: ${shareUrl}`;
+  return buildWhatsAppUrl(message);
+}
+export function buildWhatsAppUrl(message: string): string {
   return `https://wa.me/?text=${encodeURIComponent(message)}`;
 }

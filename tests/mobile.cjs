@@ -315,6 +315,50 @@ const { chromium } = require('playwright-core'),
     assert.equal(saved.theme.primaryColor, '#eeccaa');
     assert.equal(saved.media[0].provider, 'Propia');
     console.log('upload + palette + edit + local reload OK');
+    // Sin nube: panel abierto, enlace autocontenido, otro teléfono y respuesta por WhatsApp.
+    for (const [first, title] of [[true, saved.title], [false, 'Tarde de Girasoles']]) {
+      await local.goto(base + '/panel/invitaciones');
+      const card = local.locator('.inv-card', { hasText: title }).first();
+      const share = card.getByRole('link', { name: 'WhatsApp' });
+      const text = new URL(await share.getAttribute('href')).searchParams.get('text');
+      const link = /http:\S+/.exec(text)[0];
+      console.log('link length', link.length);
+      assert.ok(link.includes('#1') && link.length < 7000);
+      const friend = await page();
+      let calls = 0;
+      friend.on('request', (r) => (calls += r.url().includes('functions/luma') ? 1 : 0));
+      const messages = [];
+      await friend.context().route(/^https:\/\/wa\.me/, (r) => {
+        messages.push(new URL(r.request().url()).searchParams.get('text'));
+        return r.fulfill({ body: 'ok' });
+      });
+      await friend.goto(link);
+      if (first) {
+        await friend.locator('.cx-flower-stage app-sunflower-mark').click();
+        await friend.getByText('Revelar la película').click();
+        await friend.waitForFunction(() => document.querySelector('.cx-poster-img')?.naturalWidth > 0);
+        await friend.waitForTimeout(600);
+        if (process.env.SHOT) await friend.screenshot({ path: process.env.SHOT + '.friend.png' });
+        await friend.getByText('Ver mi entrada', { exact: false }).click();
+        await friend.locator('.cx-stage .cx-cta-sun').first().click();
+      }
+      await friend.getByText('¡De una!', { exact: true }).click();
+      const popup = friend.waitForEvent('popup');
+      await friend.getByRole('button', { name: 'Responder por WhatsApp' }).click();
+      await popup;
+      await friend.getByText('Envía el mensaje que se abrió en WhatsApp', { exact: false }).waitFor();
+      if (process.env.SHOT) await friend.screenshot({ path: process.env.SHOT + '.reply.png' });
+      assert.equal(messages[0], `Mi respuesta a "${title}": ¡De una!`);
+      assert.equal(calls, 0);
+      await friend.goto('about:blank');
+      await friend.goto(link.slice(0, -40));
+      await friend.getByText('Invitación no encontrada').waitFor();
+      await friend.close();
+      await local.bringToFront();
+      await card.getByRole('button', { name: 'Dijo que sí' }).click();
+      await card.getByText('Confirmad', { exact: false }).first().waitFor();
+    }
+    console.log('portable links OK: no login, no server, reply by WhatsApp');
   } finally {
     await browser?.close();
     server.close();

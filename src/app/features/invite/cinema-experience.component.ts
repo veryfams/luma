@@ -484,7 +484,7 @@ import { LumaStoreService } from '../../core/services/luma-store.service';
               [disabled]="!selectedChoice() || submitting()"
               (click)="sendResponse()"
             >
-              {{ submitting() ? 'Guardando respuesta...' : 'Enviar mi respuesta' }}
+              {{ submitting() ? 'Guardando respuesta...' : store.received() ? 'Responder por WhatsApp' : 'Enviar mi respuesta' }}
             </button>
           </div>
         </section>
@@ -504,9 +504,12 @@ import { LumaStoreService } from '../../core/services/luma-store.service';
                 [spin]="true"
               />
             </div>
+            @if (store.received()) {
+              <p class="cx-confirm-sub"><strong>Envía el mensaje que se abrió en WhatsApp para avisar a {{ invitation.organizerName || 'quien te invitó' }}.</strong></p>
+            }
 
             @if (lastChoice() === 'ACCEPT') {
-              <span class="cx-confirm-badge">Guardado en el plan</span>
+              <span class="cx-confirm-badge">{{ store.received() ? 'Un último paso' : 'Guardado en el plan' }}</span>
               <h2 class="cx-confirm-title">{{ invitation.copy.confirmHeadline || 'Plan confirmado.' }}</h2>
               <p class="cx-confirm-sub">{{ confirmationLine2() }}</p>
 
@@ -551,13 +554,13 @@ import { LumaStoreService } from '../../core/services/luma-store.service';
                 Descargar el .ics o abrir Google Calendar prepara el evento para que tú decidas guardarlo.
               </p>
             } @else if (lastChoice() === 'CHANGE_TIME' || lastChoice() === 'CHANGE_DAY') {
-              <span class="cx-confirm-badge">Propuesta enviada</span>
+              <span class="cx-confirm-badge">{{ store.received() ? 'Un último paso' : 'Propuesta enviada' }}</span>
               <h2 class="cx-confirm-title">Anotado tu cambio.</h2>
               <p class="cx-confirm-sub">
                 {{ invitation.organizerName }} verá tu propuesta
                 @if (proposedTime && lastChoice() === 'CHANGE_TIME') { ({{ formatTimeOnly(proposedTime) }}) }
                 @if (proposedDate && lastChoice() === 'CHANGE_DAY') { ({{ formatShortOnly(proposedDate) }}) }
-                en su panel.
+                {{ store.received() ? 'cuando envíes el mensaje.' : 'en su panel.' }}
               </p>
               <button type="button" class="cx-cta-sun" (click)="replay()">
                 Volver a ver la invitación
@@ -566,7 +569,7 @@ import { LumaStoreService } from '../../core/services/luma-store.service';
               <span class="cx-confirm-badge">Gracias por avisar</span>
               <h2 class="cx-confirm-title">Queda para la próxima.</h2>
               <p class="cx-confirm-sub">
-                Tu respuesta quedó registrada. Siempre habrá más planes.
+                Siempre habrá más planes.
               </p>
               <button type="button" class="cx-cta-sun" (click)="replay()">
                 Volver a ver la invitación
@@ -1600,7 +1603,7 @@ export class CinemaExperienceComponent {
     this.sceneOrder.findIndex((s) => s.id === this.scene())
   );
 
-  constructor(private readonly store: LumaStoreService) {}
+  constructor(readonly store: LumaStoreService) {}
 
   openingLine2(): string {
     return (

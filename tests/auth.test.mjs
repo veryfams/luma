@@ -62,7 +62,7 @@ test('rechaza enlaces vencidos, inventados o con formato extraño', async (t) =>
 });
 test('conocer la URL del panel no basta: el servidor exige sesión en todo', async (t) => {
   const { auth } = setup(t);
-  const actions = 'load save search movie places photo link devices revoke login inventada';
+  const actions = 'load save photo link devices revoke login inventada';
   for (const action of actions.split(' ')) {
     assert.equal(await status(call({ action })), 401, action);
     const cookie = '__Host-luma_session=' + 'x'.repeat(43);

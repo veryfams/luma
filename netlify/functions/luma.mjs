@@ -26,6 +26,8 @@ export default async function handler(req) {
     guest = action === 'open' || action === 'respond';
     if (!guest) {
       if (!sameOrigin(req)) return fail(403);
+      // El catálogo no contiene datos privados: el panel lo usa sin sesión.
+      if (['search', 'movie', 'places'].includes(action)) return await catalog(body, reply);
       if (action === 'activate')
         return reply({ ok: true }, 200, { 'Set-Cookie': await activate(req, body.link) });
       session = await currentSession(req);
@@ -37,7 +39,6 @@ export default async function handler(req) {
         const own = body.id === session.id;
         return reply({ ok: true }, 200, own ? { 'Set-Cookie': CLEAR_COOKIE } : undefined);
       }
-      if (['search', 'movie', 'places'].includes(action)) return await catalog(body, reply);
     } else if (typeof token !== 'string' || !/^[\w-]{24,100}$/.test(token)) return fail(404);
     if (photo) return await upload(req, reply);
     async function db(method = 'GET', revision, snapshot) {

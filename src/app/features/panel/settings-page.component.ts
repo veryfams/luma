@@ -44,6 +44,7 @@ import { DevicesComponent } from './devices.component';
         </div>
       </section>
 
+      @if (store.cloud) {
       <section class="luma-surface set-card">
         <h2>Persistencia remota (Supabase)</h2>
         <p class="luma-hint">
@@ -56,6 +57,7 @@ import { DevicesComponent } from './devices.component';
           <button type="button" class="luma-btn luma-btn--soft luma-btn--sm" (click)="movePhotos()">Mover fotografías</button>
         }
       </section>
+      }
 
       @if (store.cloud) {
         <section class="luma-surface set-card">
@@ -69,6 +71,9 @@ import { DevicesComponent } from './devices.component';
 
       <section class="luma-surface set-card">
         <h2>Respaldo local (JSON)</h2>
+        @if (!store.cloud) {
+          <p class="luma-hint">Tus planes se guardan en este navegador. Exporta un respaldo para llevarlos a otro o por si borras sus datos.</p>
+        }
         <div class="set-btns">
           <button type="button" class="luma-btn luma-btn--soft luma-btn--sm" (click)="exportJson()">Exportar respaldo</button>
           <label class="luma-btn luma-btn--ghost luma-btn--sm" style="cursor:pointer">

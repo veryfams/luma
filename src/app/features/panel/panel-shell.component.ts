@@ -33,7 +33,7 @@ import { SunflowerMarkComponent } from '../../shared/components/sunflower-mark.c
           <div class="side-footer">
             <div class="mode-badge" [class.mode-badge--remote]="store.persistenceMode() === 'SUPABASE_CONFIGURED'">
               <span class="mode-dot"></span>
-              <span>{{ store.persistenceMode() === 'SUPABASE_CONFIGURED' ? 'Supabase config.' : 'Demo local' }}</span>
+              <span>{{ store.persistenceMode() === 'SUPABASE_CONFIGURED' ? 'Supabase config.' : 'En este navegador' }}</span>
             </div>
           </div>
         </aside>
@@ -49,16 +49,6 @@ import { SunflowerMarkComponent } from '../../shared/components/sunflower-mark.c
               + Crear plan
             </a>
           </header>
-
-          @if (store.persistenceMode() === 'LOCAL_DEMO') {
-            <div class="demo-banner" role="status">
-              <span class="demo-dot" aria-hidden="true"></span>
-              <span>
-                <strong>Modo demo local:</strong> los cambios y enlaces funcionan en este navegador.
-                <a routerLink="/panel/configuracion">Configurar Supabase</a> para compartir entre teléfonos.
-              </span>
-            </div>
-          }
 
           @if(store.cloud){<div class="demo-banner">Supabase · Recarga para ver respuestas recientes.</div>}
           <div class="panel-content">

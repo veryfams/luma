@@ -17,14 +17,17 @@ Abre `http://localhost:4200`.
 - `/panel` — Panel privado del creador (Inicio, Crear plan, Invitaciones, Calendario, Momentos, Personalización, Configuración).
 - `/i/:token` — Experiencia pública interactiva aislada por token privado.
 
-## Localhost vs. compartir por internet
+## Cómo se comparte
 
-| Modo | Dónde funciona el enlace | Persistencia |
-|---|---|---|
-| **Demo local (actual)** | Solo en este navegador (`localStorage`) | Local en el equipo |
-| **Supabase (build Netlify)** | Entre teléfonos distintos por internet | PostgreSQL + fotos en Storage privado + función privada |
+El sitio publicado no usa contraseñas, claves ni base de datos. El panel guarda los planes en tu navegador y cada enlace lleva la invitación dentro, después de #. La persona invitada lo abre en cualquier teléfono y responde por WhatsApp.
 
-> **Importante:** no uses `localhost` ni el modo demo local para enviar una invitación real por WhatsApp a otro teléfono. Para eso necesitas desplegar la app en HTTPS (por ejemplo Netlify, Vercel o Cloudflare Pages) y ejecutar npm run activar, como explica la [guía de Netlify](DEPLOYMENT-NETLIFY.md).
+- Marca la respuesta en Invitaciones con Dijo que sí o No puede.
+- Si cambias un plan, vuelve a enviar el enlace. Uno ya enviado no se puede revocar.
+- El enlace lleva tu foto principal en tamaño reducido. Las imágenes de TMDB se ven completas.
+- Exporta un respaldo desde Configuración para no perder los planes si borras los datos del navegador.
+- No envíes enlaces creados en `localhost`.
+
+El modo con Supabase sigue en el código, desactivado. Se describe en la [guía de Netlify](DEPLOYMENT-NETLIFY.md).
 
 ## Referencias visuales
 
@@ -41,7 +44,6 @@ La [guía de Netlify](DEPLOYMENT-NETLIFY.md) documenta la función privada y sup
 - [ ] Completar **Hora**, **Cine/Lugar**, **Dirección** y **Enlace del mapa** de **DOOM**.
 - [ ] Subir el **póster oficial** o fotografía deseada y ajustar el encuadre focal.
 - [ ] Probar la experiencia completa en móvil (Escena 1 → 5 → Confirmación).
-- [ ] Confirmar que la persistencia remota (Supabase) esté conectada si la verá otra persona desde su teléfono.
 - [ ] Verificar descarga `.ics` y enlace de Google Calendar.
 - [ ] Confirmar que la previsualización de WhatsApp sea genérica y no revele datos privados.
 - [ ] Enviar el enlace generado desde **Panel → Invitaciones → WhatsApp**.

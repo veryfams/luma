@@ -24,7 +24,7 @@ async function login() {
 test('no entrega el panel y distingue TMDB sin configurar', async (t) => {
   t.mock.method(global, 'fetch', async (url, opts) => auth.respond(url, opts));
   assert.equal((await call({ action: 'load' })).status, 401);
-  assert.equal((await call({ action: 'search', query: 'Avengers Doom' }, await login())).status, 503);
+  assert.equal((await call({ action: 'search', query: 'Avengers Doom' })).status, 503);
 });
 test('solo abre token vigente y acepta una vez, con PostgREST simulado', async (t) => {
   let row = {

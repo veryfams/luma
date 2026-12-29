@@ -12,7 +12,7 @@ import { SunflowerMarkComponent } from '../../shared/components/sunflower-mark.c
   standalone: true,
   imports: [CinemaExperienceComponent, SunflowerExperienceComponent, SunflowerMarkComponent],
   template: `
-    @if (guest.isLoading()){<main class="inv-unavailable">Abriendo invitación…</main>}@else if (lookup().state === 'VALID' && lookup().invitation; as inv) {
+    @if (guest.isLoading() || portable.isLoading()){<main class="inv-unavailable">Abriendo invitación…</main>}@else if (lookup().state === 'VALID' && lookup().invitation; as inv) {
       @if (inv.templateId === 'SUNFLOWER' || inv.templateId === 'OUTDOOR') {
         <app-sunflower-experience [invitation]="inv" />
       } @else {
@@ -35,7 +35,7 @@ import { SunflowerMarkComponent } from '../../shared/components/sunflower-mark.c
               @case ('REVOKED') { La persona que la creó desactivó este enlace privado. }
               @case ('EXPIRED') { El enlace cumplió su fecha límite. Pide uno nuevo si quieres ver el plan. }
               @case ('DISABLED') { Está en pausa por un momento. Vuelve a intentarlo más tarde. }
-              @default { Revisa que el enlace esté completo. En modo demo local solo funcionan los enlaces creados en este mismo navegador. }
+              @default { El enlace llegó incompleto. Pide que te lo envíen otra vez y ábrelo directamente desde el mensaje. }
             }
           </p>
         </div>
@@ -86,8 +86,18 @@ export class InvitePageComponent {
     { initialValue: '' }
   );
 
+  private readonly code = toSignal(this.route.fragment, { initialValue: null });
+  readonly portable = resource({
+    params: () => (!this.store.cloud && this.code() ? { code: this.code()!, token: this.token() } : undefined),
+    loader: ({ params }) => this.store.openPortable(params.code, params.token),
+  });
   readonly guest=resource({params:()=>this.store.cloud?this.token():undefined,loader:({params})=>this.store.openGuest(params)})
   readonly lookup = computed(() => {
+    if (!this.store.cloud && this.code()) {
+      const plan = this.portable.hasValue() ? this.portable.value() : undefined;
+      const expired = !!plan?.link.expiresAt && Date.parse(plan.link.expiresAt) < Date.now();
+      return { state: !plan ? 'NOT_FOUND' : expired ? 'EXPIRED' : 'VALID', invitation: plan };
+    }
     if(!this.store.cloud)return this.store.getInvitationByToken(this.token())
     const invitation=this.guest.hasValue()?this.guest.value():undefined
     return {state:invitation?'VALID':'NOT_FOUND',invitation}
